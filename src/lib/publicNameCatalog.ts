@@ -58,6 +58,7 @@ export function buildPublicNameCatalog<T extends CatalogName>(
     let withPronunciation = 0;
     let withMeaning = 0;
     let latestCreatedAt: string | undefined;
+    let latestCreatedTimestamp = -Infinity;
 
     names.forEach((item, index) => {
         const initial = getFirstThaiConsonant(item.name);
@@ -79,14 +80,18 @@ export function buildPublicNameCatalog<T extends CatalogName>(
 
         if (item.pronunciation) withPronunciation += 1;
         if (item.meaning) withMeaning += 1;
-        if (item.createdAt && (!latestCreatedAt || Date.parse(item.createdAt) > Date.parse(latestCreatedAt))) {
-            latestCreatedAt = item.createdAt;
+        if (item.createdAt) {
+            const createdTimestamp = Date.parse(item.createdAt);
+            if (!latestCreatedAt || createdTimestamp > latestCreatedTimestamp) {
+                latestCreatedAt = item.createdAt;
+                latestCreatedTimestamp = createdTimestamp;
+            }
         }
     });
 
     for (const initial of Object.keys(byInitial)) {
         byInitial[initial] = sortSearchNamesByNewest(
-            byInitial[initial].map((index) => ({ index, ...names[index] })),
+            byInitial[initial].map((index) => ({ index, name: names[index].name, createdAt: names[index].createdAt })),
         ).map((item) => item.index);
     }
 
@@ -110,11 +115,14 @@ export function selectPublicNameCandidates<T extends CatalogName>(
     filters: PublicNameCatalogFilters,
 ): T[] {
     const buckets: number[][] = [];
-    if (filters.initial !== 'all') buckets.push(catalog.byInitial[filters.initial] ?? []);
     if (filters.day !== 'all') buckets.push(catalog.byDay[filters.day] ?? []);
     if (filters.gender !== 'all') buckets.push(catalog.byGender[filters.gender]);
 
-    const sourceIndexes = buckets.length > 0
+    // Initial buckets already have the requested recency order. Filtering them
+    // preserves it without re-sorting on every preview or pagination request.
+    const sourceIndexes = filters.initial !== 'all'
+        ? catalog.byInitial[filters.initial] ?? []
+        : buckets.length > 0
         ? buckets.reduce((smallest, bucket) => bucket.length < smallest.length ? bucket : smallest)
         : catalog.all;
 
@@ -127,5 +135,5 @@ export function selectPublicNameCandidates<T extends CatalogName>(
         return true;
     });
 
-    return filters.initial === 'all' ? filtered : sortSearchNamesByNewest(filtered);
+    return filtered;
 }

@@ -1,4 +1,4 @@
-import { analyzeThaksa } from '@/utils/analyzeThaksa';
+import { getSuitableThaksaDays } from '@/utils/analyzeThaksa';
 import { thaksaConfig } from '@/data/thaksaConfig';
 
 const groups: Record<string, string> = { charm: 'เมตตาและเสน่ห์', wealth: 'ทรัพย์และความมั่นคง', wisdom: 'ความรู้และปัญญา', modern: 'ชื่อสั้นและร่วมสมัย', 'names-by-personality': 'ตัวอย่างรวม', 'group-wisdom': 'ความรู้และปัญญา', 'group-wealth': 'ทรัพย์และความเจริญ', 'group-charm': 'เมตตาและความรัก', 'group-leader': 'ผู้นำและความมั่นใจ', 'group-serene': 'ความสุขและความสงบ' };
@@ -36,7 +36,8 @@ export function enhanceNameArticleTables(html: string, slug: string, meanings: r
             const name = textFromCell(cells[nameIndex]?.[2] ?? '').normalize('NFC');
             if (!name) return row;
             count++; result.total++; unique.add(name);
-            const suitable = monday ? analyzeThaksa(name, 'monday')?.hasKali === false : true;
+            const suitableDays = getSuitableThaksaDays(name);
+            const suitable = monday ? suitableDays.includes('monday') : true;
             if (suitable) result.suitable++;
             const entry = links.get(name);
             const content = cells.map((cell, index) => {
@@ -46,7 +47,7 @@ export function enhanceNameArticleTables(html: string, slug: string, meanings: r
                     value += `<a class="name-table-analysis" href="/name-check?name=${encodeURIComponent(name)}">วิเคราะห์ชื่อ ↗</a>`;
                 } else if (index === readingIndex) value = entry?.pronunciation ? escape(entry.pronunciation) : '<span class="name-table-pending">รอตรวจคำอ่าน</span>';
                 else if (headers[index] === 'ความหมาย' && entry?.meaning) value = escape(entry.meaning);
-                else if (headers[index] === 'วันเกิดที่เหมาะ') value = Object.entries(thaksaConfig).filter(([day]) => analyzeThaksa(name, day)?.hasKali === false).map(([, day]) => escape(day.name)).join(', ') || 'ไม่พบวันที่ผ่านตัวกรอง';
+                else if (headers[index] === 'วันเกิดที่เหมาะ') value = suitableDays.map(day => escape(thaksaConfig[day].name)).join(', ') || 'ไม่พบวันที่ผ่านตัวกรอง';
                 return `<td${cell[1]} data-name-field="${index === nameIndex ? 'name' : index === readingIndex ? 'reading' : headers[index] === '#' ? 'number' : headers[index] === 'ความหมาย' ? 'meaning' : 'other'}">${value}</td>`;
             }).join('');
             const searchText = [name, entry?.meaning ?? textFromCell(cells[headers.indexOf('ความหมาย')]?.[2] ?? ''), entry?.pronunciation ?? ''].join(' ');

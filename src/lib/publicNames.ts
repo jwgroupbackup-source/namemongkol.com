@@ -208,7 +208,7 @@ const fetchPublicNameRowsPage = unstable_cache(
             totalRows: count,
         };
     },
-    ['public-auspicious-name-page-v20-prepared-pages'],
+    ['public-auspicious-name-page-v21-green-sum-grades'],
     { revalidate: 600, tags: ['public-names'] },
 );
 

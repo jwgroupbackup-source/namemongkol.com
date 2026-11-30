@@ -10,7 +10,7 @@ dotenv.config({ path: '.env.local', quiet: true });
 const sourcePath = process.argv[2];
 if (!sourcePath) throw new Error('Provide an extracted A-B source manifest');
 const source = JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
-if (source.sheet !== 'A-B' || !source.records?.length) throw new Error('Expected nonempty A-B source');
+if (!['A-B', 'B'].includes(source.sheet) || !source.records?.length) throw new Error('Expected nonempty A-B or B source');
 const directory = path.resolve(process.argv[3] || 'scratch/filtered-names-import/2026-11-17');
 fs.mkdirSync(directory, { recursive: true });
 for (const file of ['before.json', 'plan.json', 'import.sql']) {
@@ -26,8 +26,8 @@ for (let from = 0;; from += 1000) {
 }
 const plan = planImport(source.records, existing);
 for (const change of plan.changes) {
-    if ('meaning' in change.patch) change.patch.meaning_source = `xlsx:${source.sourceFile}:A-B:${source.sha256}`;
-    if ('english_name' in change.patch) change.patch.english_name_source = `xlsx:${source.sourceFile}:A-B:${source.sha256}`;
+    if ('meaning' in change.patch) change.patch.meaning_source = `xlsx:${source.sourceFile}:${source.sheet}:${source.sha256}`;
+    if ('english_name' in change.patch) change.patch.english_name_source = `xlsx:${source.sourceFile}:${source.sheet}:${source.sha256}`;
 }
 fs.writeFileSync(path.join(directory, 'before.json'), JSON.stringify(existing, null, 2));
 fs.writeFileSync(path.join(directory, 'plan.json'), JSON.stringify({ source: { file: source.sourceFile, sha256: source.sha256, sheet: source.sheet }, ...plan }, null, 2));

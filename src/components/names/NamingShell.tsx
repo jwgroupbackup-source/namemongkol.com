@@ -19,7 +19,7 @@ export function NamingNavigation({
 }) {
     return (
         <div className={styles.navigation}>
-            <Link href={backHref} className={styles.back}>
+            <Link prefetch={false} href={backHref} className={styles.back}>
                 <ArrowLeft size={17} aria-hidden="true" />
                 {backLabel}
             </Link>
@@ -29,7 +29,7 @@ export function NamingNavigation({
             >
                 {crumbs.map((crumb) => (
                     <span key={crumb.href}>
-                        <Link href={crumb.href}>{crumb.label}</Link>
+                        <Link prefetch={false} href={crumb.href}>{crumb.label}</Link>
                         <span aria-hidden="true"> / </span>
                     </span>
                 ))}
@@ -130,6 +130,7 @@ export function NamingDays({ gender }: { gender?: 'boys' | 'girls' }) {
                 {namingBirthdayLinks.map(([day, label]) => (
                     <Link
                         key={day}
+                        prefetch={false}
                         data-track="names.category_select"
                         data-track-meta={JSON.stringify({kind:'birthday',count:1})}
                         href={

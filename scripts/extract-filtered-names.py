@@ -1,11 +1,14 @@
-"""Read only sheet A-B; run with bundled Python (openpyxl). Never modifies Excel."""
+"""Read only sheet A-B (default) or B; run with bundled Python. Never modifies Excel."""
 import sys, json, hashlib, unicodedata, re
 from pathlib import Path
 import openpyxl
 
 source, output = map(Path, sys.argv[1:3])
+sheet_name = sys.argv[3] if len(sys.argv) > 3 else 'A-B'
+if sheet_name not in ('A-B', 'B'):
+    raise ValueError('Expected sheet A-B or B')
 workbook = openpyxl.load_workbook(source, read_only=True, data_only=True)
-sheet = workbook['A-B']
+sheet = workbook[sheet_name]
 if sheet.max_row is None or sheet.max_column is None:
     sheet.calculate_dimension(force=True)
 headers = [c.value for c in sheet[1]]
@@ -43,5 +46,5 @@ for row, values in enumerate(sheet.iter_rows(min_row=2, values_only=True), 2):
     by_name[key] = item
     records.append(item)
 output.parent.mkdir(parents=True, exist_ok=True)
-output.write_text(json.dumps({'sourceFile': source.name, 'sha256': hashlib.sha256(source.read_bytes()).hexdigest(), 'sheet': 'A-B', 'range': f'A1:{openpyxl.utils.get_column_letter(sheet.max_column)}{sheet.max_row}', 'corrections': corrections, 'duplicates': duplicates, 'invalidFields': invalid_fields, 'records': records}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+output.write_text(json.dumps({'sourceFile': source.name, 'sha256': hashlib.sha256(source.read_bytes()).hexdigest(), 'sheet': sheet_name, 'range': f'A1:{openpyxl.utils.get_column_letter(sheet.max_column)}{sheet.max_row}', 'corrections': corrections, 'duplicates': duplicates, 'invalidFields': invalid_fields, 'records': records}, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 print(json.dumps({'records': len(records), 'duplicateRows': len(duplicates), 'conflictingDuplicates': sum(bool(x['conflictingFields']) for x in duplicates), 'invalidFields': len(invalid_fields), 'corrections': len(corrections)}))

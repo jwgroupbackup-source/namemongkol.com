@@ -1,4 +1,5 @@
 import { premiumSearchNameDetails, premiumSearchNamesRaw } from '@/data/premiumSearchNames';
+import premiumTransferredNames from '@/data/premiumTransferredNames.json';
 import {
     mergePremiumNameSources,
     type PremiumNameData,
@@ -16,7 +17,10 @@ export function buildPremiumNameCatalog(
     );
 }
 
+const transferredNameKeys = new Set(premiumTransferredNames);
+
+// Keep transferred memberships out of the static API-failure fallback too.
 export const fallbackPremiumNameCatalog = mergePremiumNameSources(
     premiumSearchNamesRaw,
     premiumSearchNameDetails,
-);
+).filter(item => !transferredNameKeys.has(item.name));

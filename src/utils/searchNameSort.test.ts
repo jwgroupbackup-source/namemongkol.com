@@ -36,4 +36,19 @@ describe('search name recency', () => {
         expect(isRecentlyAdded('2026-07-01T12:00:00.000Z', now)).toBe(false);
         expect(isRecentlyAdded(undefined, now)).toBe(false);
     });
+
+    it('preserves references and input order while handling invalid dates and equal names', () => {
+        const names = [
+            { name: 'แก้ว', createdAt: 'invalid' },
+            { name: 'กานต์' },
+            { name: 'กานต์', createdAt: '1970-01-01T00:00:00Z' },
+            { name: 'กานต์', createdAt: '2026-11-30T00:00:00Z' },
+        ];
+        const original = [...names];
+        const sorted = sortSearchNamesByNewest(names);
+        expect(names).toEqual(original);
+        expect(sorted).toEqual([names[3], names[1], names[2], names[0]]);
+        expect(sorted[0]).toBe(names[3]);
+        expect(sortSearchNamesByNewest([])).toEqual([]);
+    });
 });

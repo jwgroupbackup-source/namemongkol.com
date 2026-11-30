@@ -1,13 +1,18 @@
 import { pairDefinitions } from '@/data/pairDefinitions';
-import { PredictionResult } from '@/types';
+import type { PairDefinition, PredictionResult } from '@/types';
 
-export const getPrediction = (number: number): PredictionResult => {
+/** Shared lookup for the sum's display and grading, including sums over 99. */
+export const getPredictionDefinition = (number: number): PairDefinition | undefined => {
     // Convert number to 2-digit string key if < 100 for lookup
     let key = number.toString();
     if (number < 10 && number >= 0) key = '0' + key;
     if (number >= 100) key = key.substring(key.length - 2);
 
-    const def = pairDefinitions[key];
+    return pairDefinitions[key];
+};
+
+export const getPrediction = (number: number): PredictionResult => {
+    const def = getPredictionDefinition(number);
 
     // Default fallback
     let level = 'ปานกลาง';

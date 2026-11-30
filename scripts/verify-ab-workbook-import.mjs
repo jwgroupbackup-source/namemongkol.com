@@ -9,7 +9,7 @@ const directory = path.resolve(directoryPath);
 const before = JSON.parse(fs.readFileSync(path.join(directory, 'before.json'), 'utf8'));
 const plan = JSON.parse(fs.readFileSync(path.join(directory, 'plan.json'), 'utf8'));
 const source = JSON.parse(fs.readFileSync(sourcePath, 'utf8'));
-if (source.sheet !== 'A-B' || source.sha256 !== plan.source.sha256) throw new Error('Source mismatch');
+if (!['A-B', 'B'].includes(source.sheet) || source.sheet !== plan.source.sheet || source.sha256 !== plan.source.sha256) throw new Error('Source mismatch');
 const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } });
 const after = [];
 for (let from = 0;; from += 1000) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildPremiumNameCatalog, fallbackPremiumNameCatalog } from './premiumNameCatalog';
+import premiumTransferredNames from '@/data/premiumTransferredNames.json';
 
 describe('shared premium name catalog', () => {
     it('uses the database response as the authoritative catalog', () => {
@@ -23,5 +24,11 @@ describe('shared premium name catalog', () => {
     it('keeps the static catalog only as an API failure fallback', () => {
         expect(buildPremiumNameCatalog([])).toEqual([]);
         expect(fallbackPremiumNameCatalog.length).toBeGreaterThan(0);
+    });
+
+    it('does not reintroduce names transferred to public search when the API fails', () => {
+        const fallbackNames = new Set(fallbackPremiumNameCatalog.map(item => item.name));
+        expect(premiumTransferredNames).toHaveLength(93);
+        expect(premiumTransferredNames.every(name => !fallbackNames.has(name))).toBe(true);
     });
 });

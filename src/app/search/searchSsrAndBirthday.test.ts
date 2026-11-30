@@ -21,7 +21,6 @@ describe('search SSR and birthday landing pages', () => {
         const routeSource = readSource('src/app/api/public/names/route.ts');
         const staticInitialRoute = readSource('src/app/api/public/name-initials/[letter]/route.ts');
         const dataSource = readSource('src/lib/publicNames.ts');
-        const catalogSource = readSource('src/lib/publicNameCatalog.ts');
 
         for (const parameter of ['day', 'gender', 'initial', 'page', 'limit', 'seed']) {
             expect(routeSource).toContain(`params.get('${parameter}')`);
@@ -34,8 +33,6 @@ describe('search SSR and birthday landing pages', () => {
         expect(dataSource).toContain('latestCreatedAt');
         expect(dataSource).toContain('selectPublicNameCandidates');
         expect(dataSource).toContain('selectSeededRandomItems');
-        expect(catalogSource).toContain('sortSearchNamesByNewest(filtered)');
-        expect(catalogSource).toContain('buckets.reduce');
         expect(routeSource).toContain('...result');
         expect(staticInitialRoute).toContain('revalidate = 600');
         expect(staticInitialRoute).toContain('generateStaticParams');
@@ -47,7 +44,7 @@ describe('search SSR and birthday landing pages', () => {
 
         expect(dataSource).toContain('const DATABASE_PAGE_SIZE = 1000;');
         expect(dataSource).toContain('const fetchPublicNameRowsPage = unstable_cache(');
-        expect(dataSource).toContain("['public-auspicious-name-page-v20-prepared-pages']");
+        expect(dataSource).toContain("['public-auspicious-name-page-v21-green-sum-grades']");
         expect(dataSource).toContain("{ revalidate: 600, tags: ['public-names'] }");
         expect(dataSource).toContain('export const fetchAllPublicNames = cache(loadAllPublicNames);');
         expect(dataSource).toContain('const fetchPublicNamesDataset = cache(async () =>');

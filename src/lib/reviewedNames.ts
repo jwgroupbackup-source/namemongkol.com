@@ -4,9 +4,7 @@ import { girlNamesCurated } from '@/data/girlNamesCurated';
 import { calculateScore } from '@/utils/calculateScore';
 import { analyzePairs } from '@/utils/analyzePairs';
 import { calculateGrade } from '@/utils/gradeResult';
-import { analyzeThaksa } from '@/utils/analyzeThaksa';
-import { thaksaConfig } from '@/data/thaksaConfig';
-import type { DayKey } from '@/types';
+import { getSuitableThaksaDays } from '@/utils/analyzeThaksa';
 
 export const reviewedNameKey = (name: string) =>
     name.normalize('NFC').trim().toLowerCase();
@@ -49,9 +47,7 @@ export function prepareReviewedNames(
                 meaning,
                 numerology,
                 grade: calculateGrade(numerology, analyzePairs(name)),
-                suitableDays: (Object.keys(thaksaConfig) as DayKey[]).filter(
-                    (day) => analyzeThaksa(name, day, '')?.hasKali === false,
-                ),
+                suitableDays: getSuitableThaksaDays(name),
                 pronunciation:
                     item.pronunciationStatus === 'approved'
                         ? item.pronunciation

@@ -1,4 +1,5 @@
-import { PairAnalysis } from '@/types';
+import type { PairAnalysis } from '@/types';
+import { getPredictionDefinition } from './getPrediction';
 
 export const AUSPICIOUS_SUMS = [
     9, 14, 15, 19, 24, 36, 40, 41, 42, 44, 45, 46, 50, 51, 54, 55, 56, 59, 60, 63, 64, 65,
@@ -6,6 +7,10 @@ export const AUSPICIOUS_SUMS = [
 ];
 
 export type Grade = 'A+' | 'A' | 'B' | 'C';
+
+// Keep existing auspicious sums and also accept every sum shown in green.
+export const isAuspiciousSum = (totalScore: number): boolean =>
+    AUSPICIOUS_SUMS.includes(totalScore) || getPredictionDefinition(totalScore)?.grade === 'good';
 
 export const calculateGrade = (totalScore: number, pairs: PairAnalysis[]): Grade => {
     const hasRed = pairs.some(p => p.grade === 'bad');
@@ -15,7 +20,7 @@ export const calculateGrade = (totalScore: number, pairs: PairAnalysis[]): Grade
         return 'C';
     }
 
-    const isGoodSum = AUSPICIOUS_SUMS.includes(totalScore);
+    const isGoodSum = isAuspiciousSum(totalScore);
 
     // No red, but sum is not auspicious → B
     if (!isGoodSum) {

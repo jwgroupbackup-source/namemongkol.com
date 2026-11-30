@@ -218,7 +218,7 @@ export async function NamesCategoryPage({
             {mode === 'given' && gender === 'boys' && <section className={styles.section}>
                 <h2>เริ่มเลือกชื่อลูกชายจากความหมายและเสียงเรียก</h2>
                 <p>ลองเลือกชื่อที่ชอบ 3–5 ชื่อจากรายการด้านล่าง อ่านคู่กับนามสกุล แล้วเปรียบเทียบคำอ่านและความหมาย หากครอบครัวใช้วันเกิดประกอบ เลือกวันเกิดจริงเพื่อดูรายชื่อที่ผ่านตัวกรองอักษรของระบบ</p>
-                <p><Link href="/names/boys/by-birthday/monday">ชื่อลูกชายวันจันทร์</Link> · <Link href="/names/boys/by-birthday/wednesday_night">ชื่อลูกชายวันพุธกลางคืน</Link> · <Link href="/meaning">ตรวจความหมายชื่อจริง</Link></p>
+                <p><Link prefetch={false} href="/names/boys/by-birthday/monday">ชื่อลูกชายวันจันทร์</Link> · <Link prefetch={false} href="/names/boys/by-birthday/wednesday_night">ชื่อลูกชายวันพุธกลางคืน</Link> · <Link prefetch={false} href="/meaning">ตรวจความหมายชื่อจริง</Link></p>
             </section>}
             {mode === 'given' ? (
                 <>
@@ -238,6 +238,7 @@ export async function NamesCategoryPage({
                 <section className={styles.section}>
                     <Link
                         className={styles.secondary}
+                        prefetch={false}
                         href={`${parent}/by-birthday`}
                     >
                         เลือกชื่อ{labels[gender]}ตามวันเกิด →

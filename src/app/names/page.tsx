@@ -96,10 +96,10 @@ export default async function BabyNamesPage() {
                 </p>
             )}
             <div className={styles.dayLinks}>
-                <Link href="/names/boys">
+                <Link prefetch={false} href="/names/boys">
                     ดูรายชื่อลูกชายและชื่อใช้ได้ทุกเพศ →
                 </Link>
-                <Link href="/names/girls">
+                <Link prefetch={false} href="/names/girls">
                     ดูรายชื่อลูกสาวและชื่อใช้ได้ทุกเพศ →
                 </Link>
             </div>

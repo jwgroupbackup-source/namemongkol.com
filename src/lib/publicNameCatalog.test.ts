@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { DayKey } from '@/data/thaksa';
 import { buildPublicNameCatalog, selectPublicNameCandidates } from './publicNameCatalog';
+import { sortSearchNamesByNewest } from '@/utils/searchNameSort';
+import { getFirstThaiConsonant } from '@/utils/thaiNameInitial';
 
 const DAYS: DayKey[] = ['monday', 'friday'];
 const names = [
@@ -47,5 +49,22 @@ describe('public name catalog', () => {
         expect(catalog.quality.withMeaning).toBe(1);
         expect(catalog.quality.latestCreatedAt).toBe('2026-08-01');
         expect(catalog.facets.days).toEqual({ monday: 4, friday: 3 });
+    });
+
+    it('keeps filtering and ordering equivalent for every combination of indexed filters', () => {
+        const catalog = buildPublicNameCatalog(names, DAYS);
+        for (const initial of ['all', 'ก', 'ข']) {
+            for (const day of ['all', ...DAYS] as const) {
+                for (const gender of ['all', 'male', 'female', 'neutral'] as const) {
+                    const expected = names.filter(item =>
+                        (initial === 'all' || getFirstThaiConsonant(item.name) === initial)
+                        && (day === 'all' || item.suitableDays.includes(day))
+                        && (gender === 'all' || item.gender === gender || (gender !== 'neutral' && item.gender === 'neutral')),
+                    );
+                    expect(selectPublicNameCandidates(names, catalog, { initial, day, gender }))
+                        .toEqual(initial === 'all' ? expected : sortSearchNamesByNewest(expected));
+                }
+            }
+        }
     });
 });

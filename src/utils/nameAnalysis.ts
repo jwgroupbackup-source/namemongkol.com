@@ -1,3 +1,4 @@
+import { isAuspiciousSum } from './gradeResult';
 
 export const CHAR_SCORES: Record<string, number> = {
 
@@ -93,13 +94,7 @@ export const analyzeName = (name: string): NameAnalysisResult | null => {
     }
 
     // Grading Logic
-    // ผลรวมมงคล (อ้างอิงจาก Premium Analysis)
-    const AUSPICIOUS_SUMS = [
-        9, 14, 15, 19, 24, 36, 40, 41, 42, 44, 45, 46, 50, 51, 54, 55, 56, 59, 60, 63, 64, 65,
-        90, 91, 92, 95, 99, 100, 104, 105
-    ];
-
-    const isGoodSum = AUSPICIOUS_SUMS.includes(sum);
+    const isGoodSum = isAuspiciousSum(sum);
     const hasRed = pairs.some(p => p.type === "RED");
     const hasOrange = pairs.some(p => p.type === "ORANGE");
 

@@ -1,5 +1,13 @@
 import { thaksaConfig } from '@/data/thaksaConfig';
-import { ThaksaAnalysisResult, ThaksaDayConfig } from '@/types';
+import { ThaksaAnalysisResult, ThaksaDayConfig, type DayKey } from '@/types';
+
+const THAKSA_DAYS = Object.keys(thaksaConfig) as DayKey[];
+
+/** Check the same kali characters without constructing all eight analysis groups. */
+export function getSuitableThaksaDays(name: string): DayKey[] {
+    const characters = new Set(name);
+    return THAKSA_DAYS.filter(day => !thaksaConfig[day].kali.some(char => characters.has(char)));
+}
 
 const analyzeText = (text: string, config: ThaksaDayConfig): Record<string, string[]> => {
     const analysis: Record<string, string[]> = {
