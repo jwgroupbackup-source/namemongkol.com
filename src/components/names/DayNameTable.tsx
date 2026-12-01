@@ -53,7 +53,7 @@ export function DayNameTable({ names = [], title, description }: DayNameTablePro
                                     </td>
                                     <td className="px-4 py-3 text-center">
                                         <Link prefetch={false}
-                                            href={`/name-check?name=${encodeURIComponent(name.name || '')}`}
+                                            href={`/name-check?name=${encodeURIComponent(name.name || '')}&source=catalog`}
                                             className="text-[11px] font-medium text-amber-600 hover:text-amber-800 hover:underline whitespace-nowrap"
                                         >
                                             วิเคราะห์ →
@@ -92,7 +92,7 @@ export function DayNameTable({ names = [], title, description }: DayNameTablePro
                                     {name.highlight || ''}
                                 </span>
                                 <Link prefetch={false}
-                                    href={`/name-check?name=${encodeURIComponent(name.name || '')}`}
+                                    href={`/name-check?name=${encodeURIComponent(name.name || '')}&source=catalog`}
                                     className="text-xs font-medium text-amber-600 hover:underline"
                                 >
                                     วิเคราะห์ชื่อนี้ →

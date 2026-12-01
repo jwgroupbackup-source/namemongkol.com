@@ -31,6 +31,7 @@ import { ReviewFormModal } from '@/components/ReviewFormModal';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
 import { supabase } from '@/utils/supabase';
 import { useLanguage } from '@/components/LanguageProvider';
+import { ReviewAvatar } from '@/components/ReviewAvatar';
 
 type ClientPageProps = {
     initialReviews?: Review[];
@@ -626,20 +627,11 @@ export default function ClientPage({ initialReviews = [] }: ClientPageProps) {
                     <Quote className={`pointer-events-none absolute right-4 top-4 h-10 w-10 sm:right-5 sm:top-5 sm:h-12 sm:w-12 ${tone.quote}`} />
 
                     <div className="mb-3 flex items-start gap-3 pr-10 sm:pr-12 sm:mb-4">
-                        <div className={`relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 text-sm font-extrabold shadow-sm sm:h-14 sm:w-14 sm:text-base ${tone.avatar}`}>
-                            {review.avatar ? (
-                                <Image
-                                    src={review.avatar}
-                                    alt={`รูปโปรไฟล์ของ ${review.nickname}`}
-                                    fill
-                                    sizes="40px"
-                                    className="object-cover"
-                                    unoptimized
-                                />
-                            ) : (
-                                review.nickname.charAt(0)
-                            )}
-                        </div>
+                        <ReviewAvatar
+                            review={review}
+                            sizes="(max-width: 639px) 40px, 56px"
+                            className={`h-10 w-10 border-2 shadow-sm sm:h-14 sm:w-14 ${tone.avatar}`}
+                        />
                         <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-extrabold text-[#0f1b34]">
@@ -899,6 +891,7 @@ export default function ClientPage({ initialReviews = [] }: ClientPageProps) {
                                                     &quot;{review.content}&quot;
                                                 </p>
                                                 <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-[#efe3c9] pt-3 text-xs text-[#667085] sm:gap-3 sm:text-sm lg:mt-6 lg:pt-4">
+                                                    <ReviewAvatar review={review} sizes="32px" className={`h-8 w-8 border shadow-sm ${tone.avatar}`} />
                                                     <span className="font-bold text-[#1a1a3e]">{review.nickname}</span>
                                                     {review.role ? <span>{review.role}</span> : null}
                                                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold">

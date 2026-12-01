@@ -316,7 +316,7 @@ export function NameBrowser({
                             <FavoriteButton name={item.name} kind={item.kind} />
                             {item.kind !== 'nickname' && (
                                 <Link
-                                    href={`/name-check?name=${encodeURIComponent(item.name)}`}
+                                    href={`/name-check?name=${encodeURIComponent(item.name)}&source=catalog`}
                                     data-track="funnel.search.name_analyze"
                                 >
                                     วิเคราะห์ชื่อนี้

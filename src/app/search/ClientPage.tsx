@@ -233,7 +233,7 @@ export function NameRow({ name, englishName, englishNameStatus, englishNameSourc
                             </div>
 
                             <Link prefetch={false}
-                                href={`/name-check?name=${encodeURIComponent(name)}`}
+                                href={`/name-check?name=${encodeURIComponent(name)}&source=catalog`}
                                 data-track="funnel.search.name_analyze"
                                 className="inline-flex min-h-11 items-center justify-center rounded-lg bg-amber-400 px-4 py-2 font-bold text-slate-950 transition-colors hover:bg-amber-300"
                                 onClick={(event) => event.stopPropagation()}

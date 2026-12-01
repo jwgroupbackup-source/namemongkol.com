@@ -19,7 +19,7 @@ describe('real-name card meaning links', () => {
         const heading = html.match(/<h3>([\s\S]*?)<\/h3>/)?.[1];
         expect(heading).toContain(`href="/meaning/${encodeURIComponent(name.normalize('NFC'))}"`);
         expect(heading).toContain('อ่านความหมายของชื่อ');
-        expect(html).toContain(`href="/name-check?name=${encodeURIComponent(name)}"`);
+        expect(html).toContain(`href="/name-check?name=${encodeURIComponent(name)}&amp;source=catalog"`);
         expect(html).toContain(`เก็บ ${name}`);
         expect(html.match(/<article\b/g)).toHaveLength(1);
         expect(html.match(/<button\b/g)).toHaveLength(2); // clear filters and existing favorite

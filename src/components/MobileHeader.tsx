@@ -2,10 +2,11 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Menu, Sparkles, UserPlus, LogIn, User as UserIcon } from 'lucide-react';
+import { Menu, Sparkles, UserPlus, LogIn } from 'lucide-react';
 import { User } from '@supabase/supabase-js';
 import { LanguageToggle } from './LanguageToggle';
 import { useLanguage } from './LanguageProvider';
+import { MemberAvatar } from './MemberAvatar';
 
 interface MobileHeaderProps {
     onMenuClick: () => void;
@@ -69,7 +70,7 @@ export const MobileHeader = ({ onMenuClick, user }: MobileHeaderProps) => {
                         className="w-9 h-9 max-[400px]:w-8 max-[400px]:h-8 rounded-xl bg-slate-50 border border-[#ddddf0] flex items-center justify-center text-amber-500 hover:bg-[#eeebf8] hover:border-[#9b8ec4]/40 transition-all"
                         aria-label={t('nav.menu', 'Open user menu')}
                     >
-                        <UserIcon size={17} />
+                        <MemberAvatar user={user} size={28} />
                     </button>
                 )}
             </div>

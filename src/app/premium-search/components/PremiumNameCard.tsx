@@ -87,7 +87,7 @@ export default function PremiumNameCard({ item, isUnlocked, onUnlock, isUnlockin
                 </div>
 
                 {isUnlocked ? <footer className={styles.actions}>
-                    <Link prefetch={false} href={`/name-check?${new URLSearchParams({ name: item.name })}`} className={styles.analyze} aria-label={`วิเคราะห์ชื่อ ${item.name}`}>วิเคราะห์ชื่อ<ArrowUpRight size={15} aria-hidden="true" /></Link>
+                    <Link prefetch={false} href={`/name-check?${new URLSearchParams({ name: item.name, source: 'catalog' })}`} className={styles.analyze} aria-label={`วิเคราะห์ชื่อ ${item.name}`}>วิเคราะห์ชื่อ<ArrowUpRight size={15} aria-hidden="true" /></Link>
                     <FavoriteButton name={item.name} kind="thai" />
                 </footer> : null}
             </div>

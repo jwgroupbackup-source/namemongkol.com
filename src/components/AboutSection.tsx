@@ -127,7 +127,7 @@ export default function AboutSection() {
                     กลับหน้าแรก
                 </Link>
 
-                <header className="mt-8 grid gap-10 lg:grid-cols-[0.92fr_1.08fr] lg:items-center">
+                <header className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_16rem] lg:items-center lg:gap-12 xl:grid-cols-[minmax(0,1fr)_18rem]">
                     <div className="space-y-7">
                         <div className="inline-flex items-center gap-2 rounded-full border border-[#e8c87e]/70 bg-white px-4 py-2 text-sm font-bold text-[#a67828] shadow-sm">
                             <ShieldCheck className="h-4 w-4" />
@@ -135,9 +135,9 @@ export default function AboutSection() {
                         </div>
 
                         <div className="space-y-5">
-                            <h1 className="max-w-3xl text-4xl font-extrabold leading-tight text-[#1a1a3e] md:text-6xl">
+                            <h1 className="max-w-3xl text-4xl font-extrabold leading-tight text-[#1a1a3e] md:text-6xl lg:text-4xl xl:text-5xl 2xl:text-6xl">
                                 เกี่ยวกับ NameMongkol
-                                <span className="mt-4 block text-2xl font-bold leading-snug text-[#c9933a] md:text-4xl">
+                                <span className="mt-4 block text-2xl font-bold leading-snug text-[#c9933a] md:text-4xl lg:text-2xl xl:text-3xl 2xl:text-4xl">
                                     วิเคราะห์ชื่อมงคลด้วยศาสตร์ไทย เลขศาสตร์ และ AI
                                 </span>
                             </h1>
@@ -177,9 +177,8 @@ export default function AboutSection() {
                         </div>
                     </div>
 
-                    <div className="relative">
-                        <div className="absolute -inset-3 rounded-[2rem] border border-[#e8c87e]/60" />
-                        <figure className="relative overflow-hidden rounded-[1.75rem] border border-[#e8c87e] bg-white shadow-[0_24px_70px_rgba(15,23,42,0.14)]">
+                    <figure className="mx-auto w-full max-w-xs text-center lg:mx-0 lg:max-w-none">
+                        <div className="mx-auto w-48 overflow-hidden rounded-2xl border border-[#e8c87e]/50 bg-white shadow-sm sm:w-56 lg:w-full">
                             <Image
                                 src={founderImage}
                                 alt="อาจารย์ณัฐ ผู้พัฒนา NameMongkol และผู้จัดทำเนื้อหาเรื่องชื่อมงคล"
@@ -187,17 +186,17 @@ export default function AboutSection() {
                                 height={1354}
                                 priority
                                 unoptimized
-                                sizes="(min-width: 1024px) 48vw, 100vw"
+                                sizes="(min-width: 1280px) 288px, (min-width: 1024px) 256px, (min-width: 640px) 224px, 192px"
                                 className="h-auto w-full"
                             />
-                            <figcaption className="border-t border-[#e8c87e]/60 bg-white/95 px-5 py-4">
-                                <p className="text-sm font-bold text-[#a67828]">อาจารย์ณัฐ (NameMongkol)</p>
-                                <p className="mt-1 text-sm leading-relaxed text-[#5a5a82]">
-                                    ผู้พัฒนาแนวคิดและระบบวิเคราะห์ชื่อมงคล ที่ต้องการทำให้การตั้งชื่อและเปลี่ยนชื่อเป็นเรื่องที่เข้าใจง่ายขึ้น โดยผสานหลักศาสตร์ชื่อ ความหมาย ผลรวมเลขศาสตร์ และเทคโนโลยี AI เพื่อช่วยให้ผู้ใช้มีตัวเลือกชื่อที่เหมาะสมและมั่นใจมากขึ้น
-                                </p>
-                            </figcaption>
-                        </figure>
-                    </div>
+                        </div>
+                        <figcaption className="mt-4 px-1">
+                            <p className="text-sm font-bold text-[#a67828]">อาจารย์ณัฐ (NameMongkol)</p>
+                            <p className="mt-1.5 text-sm leading-relaxed text-[#5a5a82]">
+                                ผู้พัฒนาแนวคิดและระบบวิเคราะห์ชื่อมงคล ที่ต้องการทำให้การตั้งชื่อและเปลี่ยนชื่อเป็นเรื่องที่เข้าใจง่ายขึ้น โดยผสานหลักศาสตร์ชื่อ ความหมาย ผลรวมเลขศาสตร์ และเทคโนโลยี AI เพื่อช่วยให้ผู้ใช้มีตัวเลือกชื่อที่เหมาะสมและมั่นใจมากขึ้น
+                            </p>
+                        </figcaption>
+                    </figure>
                 </header>
 
                 <section className="mt-14 grid gap-4 rounded-[1.5rem] border border-[#ddddf0] bg-white p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-4">

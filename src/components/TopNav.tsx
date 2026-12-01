@@ -4,11 +4,12 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogIn, User as UserIcon, LogOut, Sparkles, Zap, Crown } from 'lucide-react';
+import { LogIn, LogOut, Sparkles, Zap, Crown } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
 import { User } from '@supabase/supabase-js';
 import { LanguageToggle } from './LanguageToggle';
 import { useLanguage } from './LanguageProvider';
+import { MemberAvatar } from './MemberAvatar';
 
 type MemberTier = 'free' | 'pro' | 'vvip';
 
@@ -196,9 +197,11 @@ export const TopNav = () => {
                         onClick={() => setIsOpen(!isOpen)}
                         className="flex items-center gap-3 pl-2 pr-4 py-1.5 rounded-full bg-[#0f172a] border border-[#1e293b] hover:bg-[#1e293b] hover:border-amber-500/30 transition-all duration-300 shadow-sm group"
                     >
-                        <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-white shadow-lg shadow-amber-500/20 ring-2 ring-white/5 group-hover:scale-105 transition-transform">
-                            <UserIcon size={16} />
-                        </div>
+                        <MemberAvatar
+                            user={user}
+                            size={32}
+                            className="shadow-lg shadow-amber-500/20 ring-2 ring-white/5 group-hover:scale-105 transition-transform"
+                        />
                         <div className="flex flex-col items-start">
                             <div className="flex items-center gap-1 max-w-[120px]">
                                 <span className="text-xs font-bold text-slate-300 group-hover:text-amber-400 transition-colors max-w-[84px] truncate">

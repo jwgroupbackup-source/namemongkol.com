@@ -9,6 +9,7 @@ import { supabase } from '@/utils/supabase';
 import { User } from '@supabase/supabase-js';
 import { LineOAButton } from './LineOAButton';
 import { useLanguage } from './LanguageProvider';
+import { MemberAvatar } from './MemberAvatar';
 
 interface SidebarProps {
     isOpen: boolean;
@@ -132,9 +133,9 @@ export const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
         { key: 'analyze', nameKey: 'sidebar.analyzeName', icon: Home, iconImage: '/icon/วิเคราะห์ชื่อ.png', iconPadding: 'p-2.5', path: '/' },
         { key: 'compare-names', nameKey: 'sidebar.compareNames', icon: ClipboardList, iconImage: '/icon/compare.png', iconPadding: 'p-2.5', path: '/compare-names' },
         { key: 'search', nameKey: 'sidebar.search', icon: Search, iconImage: '/icon/ค้นหาชื่อมงคล.png', iconPadding: 'p-2.5', path: '/search' },
-        { key: 'nicknames', nameKey: 'sidebar.nicknames', icon: Smile, iconImage: '/icon/nickname.png', iconPadding: 'p-2.5', path: '/nicknames' },
         { key: 'premium-search', nameKey: 'sidebar.premiumSearch', icon: Sparkles, iconImage: '/icon/คัดสรรชื่อมงคล.png', iconPadding: 'p-2', path: '/premium-search' },
         { key: 'premium-analysis', nameKey: 'sidebar.premiumAnalysis', icon: Crown, iconImage: '/icon/ออกแบบชื่อมงคล.png', path: '/premium-analysis' },
+        { key: 'nicknames', nameKey: 'sidebar.nicknames', icon: Smile, iconImage: '/icon/nickname.png', iconPadding: 'p-2.5', path: '/nicknames' },
         { key: 'name-analysis', nameKey: 'sidebar.bulkNameFilter', icon: ClipboardList, iconImage: '/icon/ระบบคัดกรองชื่อ.png', iconPadding: 'p-2.5', path: '/name-analysis' },
         { key: 'name-generator', nameKey: 'สร้างชื่อมงคล AI', icon: Wand2, iconImage: '/icon/สร้างชื่อมงคล_AI.png', iconPadding: 'p-2.5', path: '/name-generator' },
         { key: 'pet-names', nameKey: 'sidebar.petNames', icon: PawPrint, iconImage: '/icon/pet-paw.png', iconPadding: 'p-2.5', iconScale: 1.18, path: '/pet-name' },
@@ -475,9 +476,11 @@ export const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
                                 <div className="px-5 py-4 mb-2 rounded-2xl bg-white/65 border border-white/85 shadow-[0_10px_28px_rgba(15,23,42,0.10)]">
                                     <p className="text-[11px] text-slate-500 mb-2 uppercase tracking-wider font-semibold">{t('sidebar.loggedInAs', 'Logged in as')}</p>
                                     <div className="flex items-center gap-3 text-slate-900 font-medium truncate mb-4">
-                                        <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-white shadow-lg shadow-amber-500/20 ring-2 ring-white/10">
-                                            <UserIcon size={20} />
-                                        </div>
+                                        <MemberAvatar
+                                            user={user}
+                                            size={40}
+                                            className="shadow-lg shadow-amber-500/20 ring-2 ring-white/10"
+                                        />
                                         <div className="flex flex-col min-w-0">
                                             <span className="text-sm tracking-wide font-bold truncate">{user.user_metadata?.name || user.email?.split('@')[0]}</span>
                                             <div className="flex items-center gap-1.5 mt-0.5">

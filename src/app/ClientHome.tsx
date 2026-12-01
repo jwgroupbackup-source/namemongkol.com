@@ -302,13 +302,15 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
         if (!user) return;
 
         // Auto-save only for signed-in users. Guests see the preview first, then can sign up to save/unlock.
+        const sourceParams = new URLSearchParams(window.location.search);
         void saveAnalysisResult({
                 name: inputName,
                 surname: inputSurname,
                 day: inputDay,
                 nameScore,
                 surnameScore,
-                totalScore
+                totalScore,
+                catalogName: sourceParams.get('source') === 'catalog' ? sourceParams.get('name') ?? undefined : undefined,
             }).catch((error) => {
                 console.error('Failed to auto-save:', error);
             });

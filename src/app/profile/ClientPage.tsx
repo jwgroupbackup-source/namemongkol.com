@@ -6,6 +6,7 @@ import { supabase } from '@/utils/supabase';
 import { User } from '@supabase/supabase-js';
 import { User as UserIcon, ArrowLeft, Mail, Crown } from 'lucide-react';
 import Link from 'next/link';
+import { MemberAvatar } from '@/components/MemberAvatar';
 
 type MemberTier = 'free' | 'pro' | 'vvip';
 
@@ -16,38 +17,65 @@ function normalizeTier(tier?: string | null): MemberTier {
 }
 
 interface UserProfileData {
+    userId: string;
     tier?: string | null;
 }
 
 export default function ProfileClientPage() {
     const [user, setUser] = useState<User | null>(null);
     const [profile, setProfile] = useState<UserProfileData | null>(null);
-    const [loading, setLoading] = useState(true);
     const router = useRouter();
+    const userId = user?.id;
 
     useEffect(() => {
-        const getUser = async () => {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) {
-                router.push('/login');
-                return;
-            }
+        let active = true;
+        let authChanged = false;
 
+        const updateUser = (currentUser: User | null) => {
+            if (!active) return;
+            setUser(currentUser);
+            if (!currentUser) {
+                setProfile(null);
+                router.replace('/login');
+            }
+        };
+
+        const getUser = async () => {
+            const { data: { user: currentUser } } = await supabase.auth.getUser();
+            if (!authChanged) updateUser(currentUser);
+        };
+
+        void getUser();
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+            authChanged = true;
+            updateUser(session?.user ?? null);
+        });
+
+        return () => {
+            active = false;
+            subscription.unsubscribe();
+        };
+    }, [router]);
+
+    useEffect(() => {
+        if (!userId) return;
+        let active = true;
+
+        const getProfile = async () => {
             const { data: profileData } = await supabase
                 .from('user_profiles')
                 .select('tier')
-                .eq('id', user.id)
+                .eq('id', userId)
                 .maybeSingle();
 
-            setProfile(profileData || null);
-            setUser(user);
-            setLoading(false);
+            if (active) setProfile({ userId, tier: profileData?.tier ?? null });
         };
 
-        getUser();
-    }, [router]);
+        void getProfile();
+        return () => { active = false; };
+    }, [userId]);
 
-    if (loading) {
+    if (!user || profile?.userId !== user.id) {
         return (
             <div className="min-h-screen bg-[#0f172a] flex items-center justify-center text-amber-500">
                 <div className="animate-pulse flex flex-col items-center gap-4">
@@ -84,16 +112,14 @@ export default function ProfileClientPage() {
                         <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
 
                         <div className="flex items-center gap-6 mb-8 relative z-10">
-                            <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-amber-400 to-amber-600 flex items-center justify-center shadow-lg shadow-amber-500/20 text-white">
-                                <UserIcon size={40} />
-                            </div>
-                            <div>
-                                <h2 className="text-2xl font-bold text-white mb-1">
+                            <MemberAvatar user={user} size={80} className="shadow-lg shadow-amber-500/20" />
+                            <div className="min-w-0 flex-1">
+                                <h2 className="text-2xl font-bold text-white mb-1 break-words">
                                     {user?.user_metadata?.name || 'สมาชิก'}
                                 </h2>
                                 <p className="text-slate-400 text-sm flex items-center gap-2">
-                                    <Mail size={14} />
-                                    {user?.email}
+                                    <Mail size={14} className="shrink-0" />
+                                    <span className="break-all">{user?.email}</span>
                                 </p>
                             </div>
                         </div>
