@@ -45,14 +45,14 @@ export function SurnameNameRecommendationCTA({
               คัดชื่อจากวันเกิด เวลาเกิด และเป้าหมายชีวิต พร้อมตรวจความสัมพันธ์กับนามสกุล
             </p>
             <p className="mt-2 text-xs leading-5 text-slate-400">
-              ดูตัวอย่าง 3 ชื่อฟรี • เปิดชุดเต็มด้วยแพ็กเริ่ม 249 บาท
+              สำหรับสมาชิก VVIP • ระบบจะแจ้งเครดิตก่อนเริ่มวิเคราะห์
             </p>
           </div>
         </div>
 
         <Link
           prefetch={false}
-          href="/premium-analysis?intent=rename"
+          href="/premium-analysis"
           onClick={handleNavigate}
           data-track="name_result.premium_analysis.click"
           className="group inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-amber-200/70 bg-[#c9933a] px-5 py-3 text-sm font-bold text-[#211506] shadow-[0_0_22px_rgba(201,147,58,0.24)] outline-none transition-[transform,background-color,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:bg-[#d4a54e] hover:shadow-[0_8px_28px_rgba(201,147,58,0.28)] focus-visible:ring-2 focus-visible:ring-amber-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0f172a] active:translate-y-0 sm:w-auto"

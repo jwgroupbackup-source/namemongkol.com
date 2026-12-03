@@ -10,7 +10,6 @@ import { attachAutoCapture, trackEvent } from '@/lib/analytics';
 export function AnalyticsProvider() {
     useEffect(() => {
         attachAutoCapture();
-        void trackEvent('funnel.session.start');
 
         const referrer = document.referrer.toLowerCase();
         const params = new URLSearchParams(window.location.search);

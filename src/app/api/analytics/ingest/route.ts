@@ -78,8 +78,6 @@ function normalizeEvent(input: AnalyticsEventInput): { event?: AnalyticsInsert; 
 }
 
 export async function POST(request: NextRequest) {
-    const hostname = new URL(request.url).hostname;
-    if (['localhost', '127.0.0.1', '[::1]'].includes(hostname) || process.env.VERCEL_ENV === 'preview' || /bot|crawler|spider|headless|lighthouse/i.test(request.headers.get('user-agent') ?? '')) return new Response(null, { status: 204 });
     try {
         const body = await request.json();
         const rawEvents = Array.isArray(body)
@@ -110,13 +108,8 @@ export async function POST(request: NextRequest) {
 
         // --- Insert ---
         const supabase = await createClient();
-        const { data: { user } } = await supabase.auth.getUser();
-        const clientEvents = events.filter(event => !['funnel.payment.completed', 'funnel.naming.unlock_success', 'funnel.naming.preview_success'].includes(event.button_key));
-        if (!clientEvents.length) return NextResponse.json({ success: true, inserted: 0 });
-        const { error } = await supabase.from('user_action_events').insert(clientEvents.map(event => ({
-            ...event, user_id: user?.id ?? null,
-            metadata: { ...(event.metadata && typeof event.metadata === 'object' ? event.metadata : {}), server_verified: false, is_test: false },
-        })));
+
+        const { error } = await supabase.from('user_action_events').insert(events);
 
         if (error) {
             console.error('[analytics/ingest] insert error:', error.message);

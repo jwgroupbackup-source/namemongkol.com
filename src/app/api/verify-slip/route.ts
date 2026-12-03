@@ -1,9 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
-import { reportFailure, reportResponse } from '@/lib/comparisonReportServer';
-import { commerceService, completeVerifiedTopup } from '@/lib/commerceServer';
+import { reportResponse } from '@/lib/comparisonReportServer';
+import { commerceService, completeVerifiedTopup, createTopupOrder } from '@/lib/commerceServer';
+import { pricingTierSchema } from '@/lib/commerce';
 import { parseVerifiedSlip, slipConditions, slipVerificationEndpoint } from '@/lib/slipVerification';
+
+function reportFailure(status: number, message: string) {
+    return reportResponse({ success: false, message, error: message }, status);
+}
 
 export async function POST(request: Request) {
     try {
@@ -13,9 +18,19 @@ export async function POST(request: Request) {
         const { data: { user }, error: authError } = await userClient.auth.getUser(token);
         if (authError || !user || user.is_anonymous) return reportFailure(401, 'กรุณาเข้าสู่ระบบอีกครั้ง');
         const form = await request.formData();
-        const orderId = z.uuid().safeParse(form.get('order_id'));
         const file = form.get('image') ?? form.get('file');
-        if (!orderId.success || !(file instanceof Blob) || file.size === 0 || file.size > 8 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(file.type)) return reportFailure(400, 'กรุณาเลือกแพ็กเกจและอัปโหลดสลิปรูปภาพขนาดไม่เกิน 8 MB');
+        if (!(file instanceof Blob) || file.size === 0 || file.size > 8 * 1024 * 1024 || !['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'].includes(file.type)) return reportFailure(400, 'กรุณาเลือกแพ็กเกจและอัปโหลดสลิปรูปภาพขนาดไม่เกิน 8 MB');
+        const legacy = !form.has('order_id');
+        let rawOrderId = form.get('order_id');
+        if (legacy) {
+            const packageId = pricingTierSchema.shape.id.safeParse(form.get('tier_id'));
+            if (!packageId.success) return reportFailure(400, 'กรุณาเลือกแพ็กเกจก่อนแจ้งโอน');
+            // Older forms have no order ID. Resolve the package on the server;
+            // browser payment_amount/credit_amount are never used for fulfillment.
+            rawOrderId = (await createTopupOrder(user.id, packageId.data, 'slip2go')).id;
+        }
+        const orderId = z.uuid().safeParse(rawOrderId);
+        if (!orderId.success) return reportFailure(400, 'รายการชำระเงินไม่ถูกต้อง');
         const service = commerceService();
         const { data: order, error } = await service.from('topup_orders').select('id,user_id,amount_satang,package_id,gateway,created_at,expires_at').eq('id', orderId.data).eq('user_id', user.id).maybeSingle();
         if (error) return reportFailure(503, 'ไม่สามารถตรวจสอบรายการชำระเงินได้');
@@ -33,7 +48,8 @@ export async function POST(request: Request) {
         if (!secret) return reportFailure(503, 'ระบบตรวจสลิปยังไม่พร้อม กรุณาลองใหม่ภายหลัง');
         const body = new FormData();
         body.append('file', file, 'slip.jpg');
-        body.append('payload', JSON.stringify({ ...conditions, checkDate: { type: 'gte', date: new Date(new Date(order.created_at).getTime() - 5 * 60_000).toISOString() } }));
+        const earliestTransfer = legacy ? Date.now() - 24 * 60 * 60_000 : new Date(order.created_at).getTime() - 5 * 60_000;
+        body.append('payload', JSON.stringify({ ...conditions, checkDate: { type: 'gte', date: new Date(earliestTransfer).toISOString() } }));
         const response = await fetch(slipVerificationEndpoint(process.env.SLIP2GO_ENDPOINT), {
             method: 'POST', headers: { Authorization: `Bearer ${secret}`, Accept: 'application/json' }, body,
             signal: AbortSignal.timeout(20_000),

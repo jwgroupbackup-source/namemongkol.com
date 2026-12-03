@@ -11,13 +11,9 @@ interface ManualPaymentModalProps {
     tierName: string;
     promptpayNumber?: string;
     onClose: () => void;
-    orderId?: string;
-    expiresAt?: string;
-    onSuccess?: () => void;
 }
-export default function ManualPaymentModal({ price, credits, tierId, tierName, promptpayNumber, onClose, orderId, expiresAt, onSuccess }: ManualPaymentModalProps) {
-    const dialogRef = React.useRef<HTMLDialogElement>(null);
-    React.useEffect(() => { dialogRef.current?.showModal(); }, []);
+
+export default function ManualPaymentModal({ price, credits, tierId, tierName, promptpayNumber, onClose }: ManualPaymentModalProps) {
     const PROMPTPAY_ID = (promptpayNumber || '').trim();
     const payload = PROMPTPAY_ID ? generatePayload(PROMPTPAY_ID, { amount: price }) : '';
     const [copied, setCopied] = React.useState(false);
@@ -30,7 +26,7 @@ export default function ManualPaymentModal({ price, credits, tierId, tierName, p
     };
 
     return (
-        <dialog ref={dialogRef} onCancel={event => { event.preventDefault(); onClose(); }} aria-label={`ชำระแพ็กเกจ ${tierName}`} className="m-auto max-h-[95vh] max-w-[95vw] border-0 bg-transparent p-2 font-sans backdrop:bg-black/75">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in font-sans">
             <div className="bg-white w-full max-w-[340px] md:max-w-[400px] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
 
                 {/* Header - Thai QR Payment Style */}
@@ -59,8 +55,7 @@ export default function ManualPaymentModal({ price, credits, tierId, tierName, p
                     </div>
                     <button
                         onClick={onClose}
-                        aria-label="ปิดหน้าชำระเงิน"
-                        className="flex min-h-11 min-w-11 items-center justify-center rounded-full bg-white/20 p-1.5 text-white transition-colors hover:bg-white/30 focus-visible:ring-2 focus-visible:ring-white"
+                        className="bg-white/20 hover:bg-white/30 rounded-full p-1.5 transition-colors text-white"
                     >
                         <X size={18} />
                     </button>
@@ -85,6 +80,12 @@ export default function ManualPaymentModal({ price, credits, tierId, tierName, p
                                     value={payload}
                                     size={180}
                                     level="M"
+                                    imageSettings={{
+                                        src: "https://upload.wikimedia.org/wikipedia/commons/c/c5/PromptPay_logo.png",
+                                        height: 20,
+                                        width: 50,
+                                        excavate: true,
+                                    }}
                                 />
                             ) : (
                                 <div className="w-[180px] h-[180px] flex items-center justify-center text-center text-xs text-slate-500 bg-slate-50">
@@ -94,7 +95,7 @@ export default function ManualPaymentModal({ price, credits, tierId, tierName, p
                         </div>
 
                         <button
-                            className="flex min-h-11 items-center gap-2 px-5 py-2 bg-[#eef2f6] hover:bg-[#dbeafe] text-[#1a3a6c] rounded-full text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="flex items-center gap-2 px-5 py-1.5 bg-[#eef2f6] hover:bg-[#dbeafe] text-[#1a3a6c] rounded-full text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                             disabled={!PROMPTPAY_ID}
                             onClick={() => {
                                 if (!PROMPTPAY_ID) return;
@@ -138,10 +139,17 @@ export default function ManualPaymentModal({ price, credits, tierId, tierName, p
                     </div> */}
 
                     {/* Uploader Section */}
-                    <SlipUploader amount={price} credits={credits} tierId={tierId} orderId={orderId} expiresAt={expiresAt} onSuccess={onSuccess} />
+                    <SlipUploader amount={price} credits={credits} tierId={tierId} />
 
                 </div>
             </div>
-        </dialog>
+        </div>
     );
+}
+
+function formatPhoneNumber(phoneNumber: string) {
+    if (phoneNumber.length === 10) {
+        return `${phoneNumber.slice(0, 3)}-${phoneNumber.slice(3, 6)}-${phoneNumber.slice(6)}`;
+    }
+    return phoneNumber;
 }

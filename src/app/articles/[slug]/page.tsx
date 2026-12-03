@@ -1,5 +1,4 @@
 import { NamingNavigation } from '@/components/names/NamingShell';
-import { NamingConversionCTA } from '@/components/NamingConversionCTA';
 import { NamingArticleJourney } from '@/components/names/NamingArticleJourney';
 import { getArticleNamingJourney } from '@/lib/articleNamingJourney';
 import { ArticleNameFilter } from '@/components/names/ArticleNameFilter';
@@ -1049,7 +1048,6 @@ export default async function ArticlePage({ params }: Props) {
 
                     {/* Table of Contents — enhanced with numbered sections for long articles */}
                     {nameTables.total > 0 && <ArticleNameFilter groups={nameTables.groups} total={nameTables.total} unique={nameTables.unique} suitable={nameTables.suitable} monday={slug === NAME_TABLE_ARTICLES[0]} />}
-                    {(nameTables.total > 0 || /ชื่อลูก|ชื่อเด็ก|ตั้งชื่อ|เปลี่ยนชื่อ|ชื่อมงคล/.test(article.title)) && <NamingConversionCTA intent={/เปลี่ยนชื่อ/.test(article.title) ? 'rename' : 'baby'} mondayGirl={slug === 'monday-girl-names-2569-no-sara'} />}
                     {effectiveToc && effectiveToc.length > 0 && (
                         <nav className="bg-gradient-to-br from-[#f0f0f8] to-[#e8e8f4] rounded-2xl p-6 mb-10 border border-slate-200 shadow-md" aria-label="สารบัญบทความ">
                             <h2 className="text-lg font-bold text-[#1a1a3e] mb-5 flex items-center gap-2">

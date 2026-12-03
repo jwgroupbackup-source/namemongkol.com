@@ -1,228 +1,1160 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import Link from 'next/link';
+import { premiumCurationDescription } from '@/data/namingApproach';
+
+import { PremiumAnalysisNameDetails } from './PremiumAnalysisNameDetails';
+import styles from './premiumAnalysis.module.css';
+import React, { useState, useEffect } from 'react';
 import dynamic from 'next/dynamic';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Heart, Loader2, LockKeyhole, RefreshCw, Sparkles } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import {
+    Sparkles, Clock, User, Target,
+    ChevronRight, ChevronDown, ArrowLeft, Star, Crown,
+    CheckCircle2, AlertCircle, RefreshCw,
+    Coins, Briefcase, Activity, Heart, HelpingHand, Check, Mars, Venus,
+    ShieldCheck, Info, XCircle, TrendingUp, MessageSquareQuote
+} from 'lucide-react';
+import Link from 'next/link';
+
 import { supabase } from '@/utils/supabase';
+import { generatePremiumNames, PremiumResult, FocusTopic, getAstrologicalDay } from '@/utils/premiumAnalysisUtils';
+import { formatThaiBirthDate, ThaiDateResult } from '@/utils/thaiDateUtils';
 import { calculateEffectiveCredits } from '@/utils/credits';
 import { consumePremiumSurnamePrefill } from '@/utils/premiumAnalysisPrefill';
-import { getGrowthContext, trackEvent } from '@/lib/analytics';
-import { hasPremiumAccess, namingDays, premiumInputSchema, topupPath, type NamingIntent, type PremiumInput } from '@/lib/commerce';
-import type { PremiumResult } from '@/utils/premiumAnalysisUtils';
+import { SearchableSelect } from '@/components/SearchableSelect';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
-import { PremiumAnalysisNameDetails } from './PremiumAnalysisNameDetails';
+import { usePremiumNameCatalog } from '@/hooks/usePremiumNameCatalog';
 
-const CertificateGenerator = dynamic(() => import('@/components/CertificateGenerator').then(module => module.CertificateGenerator), { ssr: false });
-const STORAGE_KEY = 'namemongkol:premium-journey:v1';
-const COMPARISON_DRAFT_KEY = 'namemongkol:comparison-draft:v1';
-const dayLabels = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธกลางวัน', 'พุธกลางคืน', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
-const focusLabels = { WEALTH: 'การเงิน', JOB: 'การงาน', HEALTH: 'สุขภาพ', LOVE: 'ความรัก', PATRON: 'การอุปถัมภ์' };
-const fieldClass = 'mt-2 min-h-12 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 outline-none transition-colors focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20';
-type Preview = { draftId: string; token: string; input: PremiumInput; preview: PremiumResult[]; total: number; day: string; expiresAt: string; unlocked?: boolean; results?: PremiumResult[] };
+const CertificateGenerator = dynamic(
+    () => import('@/components/CertificateGenerator').then((m) => m.CertificateGenerator),
+    { ssr: false }
+);
 
-export default function ClientPage() {
-    const router = useRouter(), params = useSearchParams();
-    const [input, setInput] = useState<PremiumInput>(() => premiumInputSchema.parse({ surname: 'รอกรอก' }));
+const THAI_MONTHS = [
+    'มกราคม (01)', 'กุมภาพันธ์ (02)', 'มีนาคม (03)', 'เมษายน (04)', 'พฤษภาคม (05)', 'มิถุนายน (06)',
+    'กรกฎาคม (07)', 'สิงหาคม (08)', 'กันยายน (09)', 'ตุลาคม (10)', 'พฤศจิกายน (11)', 'ธันวาคม (12)'
+];
+
+const DAYS = Array.from({ length: 31 }, (_, i) => (i + 1).toString().padStart(2, '0'));
+const HOURS = Array.from({ length: 24 }, (_, i) => i.toString().padStart(2, '0'));
+const MINUTES = Array.from({ length: 60 }, (_, i) => i.toString().padStart(2, '0'));
+
+// Years range: B.E. 2450 - 2590 (A.D. 1907 - 2047)
+const START_BE = 2450;
+const END_BE = 2590;
+const DEFAULT_VVIP_PRICE = 599;
+const PREMIUM_ANALYSIS_COST = 30;
+type MemberTier = 'free' | 'pro' | 'vvip';
+
+type PricingTier = {
+    id: string;
+    credits: number;
+    price: number;
+    name: string;
+};
+
+const findVvipTier = (tiers: PricingTier[]) => tiers.find((tier) =>
+    tier.price === DEFAULT_VVIP_PRICE ||
+    tier.id.toLowerCase().includes('vvip') ||
+    tier.name.toLowerCase().includes('vvip') ||
+    tier.name.toLowerCase().includes('fortune') ||
+    tier.name.toLowerCase().includes('whale')
+);
+
+function normalizeTier(tier?: string | null): MemberTier {
+    const normalized = (tier || '').toLowerCase();
+    if (normalized === 'pro' || normalized === 'vvip') return normalized;
+    return 'free';
+}
+
+const YEARS = Array.from({ length: END_BE - START_BE + 1 }, (_, i) => {
+    const be = START_BE + i;
+    const ad = be - 543;
+    return { val: ad.toString(), label: `${be} / ${ad}` };
+});
+
+export default function PremiumAnalysisPage() {
+    const router = useRouter();
+    const { names: premiumNameCatalog, loading: isPremiumNameCatalogLoading } = usePremiumNameCatalog();
+    // Form State
     const [surname, setSurname] = useState('');
-    const [useBirthDate, setUseBirthDate] = useState(false);
-    const [preview, setPreview] = useState<Preview | null>(null);
-    const [results, setResults] = useState<PremiumResult[] | null>(null);
-    const [favorites, setFavorites] = useState<string[]>([]);
-    const [member, setMember] = useState<{ id: string | null; tier: string; credits: number | null }>({ id: null, tier: 'free', credits: null });
-    const [busy, setBusy] = useState(false), [error, setError] = useState(''), [confirmUnlock, setConfirmUnlock] = useState(false);
-    const [storageWarning, setStorageWarning] = useState('');
-    const requestId = useRef<string | null>(null), inFlight = useRef(false), initialized = useRef(false);
-    const segment = input.segment;
+    const [birthDate, setBirthDate] = useState('');
+    const [birthTime, setBirthTime] = useState('');
+    const [gender, setGender] = useState<'male' | 'female'>('male');
+    const [focus, setFocus] = useState<FocusTopic>('WEALTH');
 
-    const saveJourney = useCallback((value: Preview, selected: string[] = []) => {
-        try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ draftId: value.draftId, token: value.token, input: value.input, favorites: selected, savedAt: Date.now() })); return true; }
-        catch { setStorageWarning('เบราว์เซอร์ไม่อนุญาตให้เก็บข้อมูลชั่วคราว กรุณาเปิดการจัดเก็บข้อมูลก่อนเข้าสู่ระบบเพื่อกลับมาชุดเดิม'); return false; }
-    }, []);
+    const [results, setResults] = useState<PremiumResult[]>([]);
+    const [isLoading, setIsLoading] = useState(false);
+    const [hasAnalyzed, setHasAnalyzed] = useState(false);
+    const [userTier, setUserTier] = useState<MemberTier>('free');
+    const [userCredits, setUserCredits] = useState<number | null>(null);
+    const [vvipPrice, setVvipPrice] = useState<number | null>(null);
+    const [pricingFailed, setPricingFailed] = useState(false);
+
+    // New state for extended date details
+    const [dateDetails, setDateDetails] = useState<ThaiDateResult | null>(null);
+
+    // Derived state for display input to allow typing
+    // Derived state for display input to allow typing
+    const [selectedDay, setSelectedDay] = useState('');
+    const [selectedMonth, setSelectedMonth] = useState('');
+    const [selectedYear, setSelectedYear] = useState('');
+    const [selectedHour, setSelectedHour] = useState('12');
+    const [selectedMinute, setSelectedMinute] = useState('00');
+
+    // Derived state for display input to allow typing
+    const [isUnknownTime, setIsUnknownTime] = useState(false);
 
     useEffect(() => {
-        let active = true;
-        async function syncMember() {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) { if (active) setMember({ id: null, tier: 'free', credits: 0 }); return; }
-            const { data, error: profileError } = await supabase.from('user_profiles').select('tier,credits,welcome_credits,welcome_credits_granted_at').eq('id', user.id).maybeSingle();
-            if (active) setMember({ id: user.id, tier: data?.tier ?? 'free', credits: profileError || !data ? null : calculateEffectiveCredits(data) });
+        const prefilledSurname = consumePremiumSurnamePrefill(window.sessionStorage);
+        if (prefilledSurname) {
+            setSurname(prefilledSurname);
         }
-        void syncMember();
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
-            if (event === 'SIGNED_OUT') {
-                setResults(null); setPreview(null); setFavorites([]);
-                try { sessionStorage.removeItem(STORAGE_KEY); } catch { /* Storage unavailable */ }
-            }
-            window.setTimeout(() => { if (active) void syncMember(); }, 0);
-        });
-        const refresh = () => { void syncMember(); };
-        window.addEventListener('force_credits_update', refresh);
-        return () => { active = false; subscription.unsubscribe(); window.removeEventListener('force_credits_update', refresh); };
     }, []);
 
+    // Sync Dropdowns -> birthDate
     useEffect(() => {
-        if (initialized.current) return;
-        initialized.current = true;
-        const selectedIntent: NamingIntent = params.get('intent') === 'rename' ? 'rename' : 'baby';
-        const selectedDay = namingDays.find(day => day === params.get('day')) ?? 'monday';
-        setInput(current => ({ ...current, segment: selectedIntent, day: selectedDay, gender: params.get('gender') === 'female' ? 'female' : params.get('gender') === 'male' ? 'male' : 'all' }));
-        void trackEvent('funnel.naming.offer_view', { metadata: { segment: selectedIntent } });
-        let stored: { draftId?: string; token?: string; input?: unknown; favorites?: string[]; savedAt?: number } | null = null;
-        try { stored = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? 'null'); } catch { /* Start a new journey */ }
-        const resume = params.has('draftId') || !params.has('intent');
-        const draftId = params.get('draftId') ?? (resume ? stored?.draftId : undefined);
-        const parsedInput = premiumInputSchema.safeParse(stored?.input);
-        if (resume && parsedInput.success && stored?.savedAt && Date.now() - stored.savedAt < 30 * 86_400_000) {
-            setInput(parsedInput.data); setSurname(parsedInput.data.surname); setUseBirthDate(Boolean(parsedInput.data.birthDate));
+        if (selectedDay && selectedMonth && selectedYear) {
+            const mIndex = THAI_MONTHS.indexOf(selectedMonth) + 1;
+            const mStr = mIndex.toString().padStart(2, '0');
+            setBirthDate(`${selectedYear}-${mStr}-${selectedDay}`);
         } else {
-            const prefill = consumePremiumSurnamePrefill(window.sessionStorage);
-            if (prefill) setSurname(prefill);
+            setBirthDate('');
         }
-        if (!draftId || !/^[0-9a-f-]{36}$/i.test(draftId)) return;
-        setBusy(true);
-        const token = stored?.draftId === draftId ? stored.token ?? '' : '';
-        fetch(`/api/premium-analysis/drafts/${draftId}`, { headers: token ? { 'x-draft-token': token } : {}, cache: 'no-store' })
-            .then(async response => {
-                const payload = await response.json();
-                if (!response.ok || !payload.success) throw new Error(payload.error ?? 'ไม่สามารถเปิดชุดเดิมได้');
-                const restored = { ...payload, token } as Preview;
-                setPreview(restored); setInput(restored.input); setSurname(restored.input.surname); setUseBirthDate(Boolean(restored.input.birthDate));
-                setFavorites((stored?.favorites ?? []).filter(name => typeof name === 'string').slice(0, 5));
-                if (payload.unlocked) setResults(payload.results);
-            }).catch(reason => setError(reason instanceof Error ? reason.message : 'ไม่สามารถเปิดชุดเดิมได้')).finally(() => setBusy(false));
-    }, [params]);
+    }, [selectedDay, selectedMonth, selectedYear]);
 
-    const setSegment = (value: NamingIntent) => {
-        if (busy) return;
-        setInput(current => ({ ...current, segment: value })); setPreview(null); setResults(null); setError(''); setConfirmUnlock(false); setFavorites([]);
-        try { sessionStorage.removeItem(STORAGE_KEY); } catch { /* Storage unavailable */ }
-        router.replace(`/premium-analysis?intent=${value}`, { scroll: false });
-        void trackEvent('funnel.naming.intent_select', { metadata: { segment: value } });
-    };
+    // Sync Dropdowns -> birthTime
+    useEffect(() => {
+        if (isUnknownTime) {
+            setBirthTime('');
+        } else {
+            setBirthTime(`${selectedHour}:${selectedMinute}`);
+        }
+    }, [selectedHour, selectedMinute, isUnknownTime]);
 
-    async function getPreview(event?: FormEvent, nextBatch = false) {
-        event?.preventDefault();
-        if (inFlight.current) return;
-        const parsed = premiumInputSchema.safeParse({ ...input, surname, birthDate: useBirthDate ? input.birthDate : null, excludedNames: nextBatch ? [...new Set([...input.excludedNames, ...(results ?? []).map(item => item.name)])].slice(-200) : [] });
-        if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? 'กรุณาตรวจสอบข้อมูล'); return; }
-        inFlight.current = true; setBusy(true); setError(''); setConfirmUnlock(false);
-        try {
-            const response = await fetch('/api/premium-analysis/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ input: parsed.data, context: { ...getGrowthContext(), segment } }) });
-            const payload = await response.json();
-            if (!response.ok || !payload.success) throw new Error(payload.error ?? 'ไม่สามารถดูตัวอย่างได้');
-            const value = payload as Preview;
-            setInput(parsed.data); setPreview(value); setResults(null); setFavorites([]); requestId.current = null;
-            saveJourney(value); router.replace(`/premium-analysis?intent=${segment}&draftId=${value.draftId}`, { scroll: false });
-            window.setTimeout(() => document.getElementById('name-preview')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
-        } catch (reason) { setError(reason instanceof Error ? reason.message : 'ไม่สามารถดูตัวอย่างได้'); }
-        finally { inFlight.current = false; setBusy(false); }
-    }
+    useEffect(() => {
+        const syncUserMembership = async () => {
+            const { data: { user } } = await supabase.auth.getUser();
 
-    function returnPath() { return `/premium-analysis?intent=${segment}${preview ? `&draftId=${preview.draftId}` : ''}`; }
-    function continueToPurchase() {
-        if (!preview || !saveJourney(preview, favorites)) return;
-        const destination = topupPath({ segment, returnTo: returnPath() });
-        void trackEvent('funnel.naming.topup_open', { metadata: { segment, package_id: 'tier_pro' } });
-        router.push(member.id ? destination : `/login?redirect=${encodeURIComponent(destination)}`);
-    }
+            if (!user) {
+                setUserTier('free');
+                setUserCredits(null);
+                return;
+            }
 
-    async function unlock() {
-        if (!preview || inFlight.current) return;
-        if (!member.id) {
-            continueToPurchase();
+            const { data: profile } = await supabase
+                .from('user_profiles')
+                .select('tier, credits, welcome_credits, welcome_credits_granted_at')
+                .eq('id', user.id)
+                .maybeSingle();
+
+            if (!profile) {
+                setUserTier('free');
+                setUserCredits(0);
+                return;
+            }
+
+            setUserTier(normalizeTier(profile.tier));
+            setUserCredits(calculateEffectiveCredits(profile));
+        };
+
+        syncUserMembership();
+
+        const onForceCreditsUpdate = () => {
+            syncUserMembership();
+        };
+
+        window.addEventListener('force_credits_update', onForceCreditsUpdate);
+        return () => {
+            window.removeEventListener('force_credits_update', onForceCreditsUpdate);
+        };
+    }, []);
+
+    useEffect(() => {
+        let isMounted = true;
+
+        const loadPricing = async () => {
+            try {
+                const res = await fetch('/api/pricing');
+                const data = await res.json();
+                const tiers = Array.isArray(data?.tiers) ? data.tiers as PricingTier[] : [];
+                const vvipTier = findVvipTier(tiers);
+
+                if (!isMounted) return;
+
+                if (vvipTier && typeof vvipTier.price === 'number') {
+                    setVvipPrice(vvipTier.price);
+                    setPricingFailed(false);
+                } else {
+                    setPricingFailed(true);
+                }
+            } catch {
+                if (isMounted) {
+                    setPricingFailed(true);
+                }
+            }
+        };
+
+        loadPricing();
+
+        return () => {
+            isMounted = false;
+        };
+    }, []);
+
+
+    // State สำหรับเก็บวันเกิดตามโหราศาสตร์
+    const [astrologicalDay, setAstrologicalDay] = useState<string>('sunday');
+
+    const [shownNames, setShownNames] = useState<string[]>([]);
+    const displayVvipPrice = vvipPrice ?? (pricingFailed ? DEFAULT_VVIP_PRICE : null);
+    const VVIP_PRICE = displayVvipPrice ?? DEFAULT_VVIP_PRICE;
+    const completedProfileSteps = [
+        surname.trim().length > 0,
+        birthDate.length > 0,
+        isUnknownTime || birthTime.length > 0,
+    ].filter(Boolean).length;
+    // Sync birthDate state back to dropdowns if set externally (optional, but good for robust sync)
+    // For now, simpler to just let dropdowns drive the state.
+
+    const focusOptions: Array<{ key: FocusTopic; title: string; subtitle: string; icon: React.ReactNode }> = [
+        { key: 'WEALTH', title: 'โชคลาภ', subtitle: 'การเงินมั่งคั่ง', icon: <Coins size={20} /> },
+        { key: 'JOB', title: 'การงาน', subtitle: 'เลื่อนขั้น อำนาจ', icon: <Briefcase size={20} /> },
+        { key: 'HEALTH', title: 'สุขภาพ', subtitle: 'แข็งแรง ยั่งยืน', icon: <Activity size={20} /> },
+        { key: 'LOVE', title: 'ความรัก', subtitle: 'เสน่ห์ คู่ครอง', icon: <Heart size={20} /> },
+        { key: 'PATRON', title: 'อุปถัมภ์', subtitle: 'ผู้ใหญ่เมตตา', icon: <HelpingHand size={20} /> },
+    ];
+
+    const handleAnalyze = async (isNewBatch = false) => {
+        const { default: Swal } = await import('sweetalert2');
+
+        if (!surname || !birthDate || (!birthTime && !isUnknownTime)) {
+            Swal.fire({
+                title: 'ข้อมูลไม่ครบถ้วน',
+                text: 'กรุณากรอก นามสกุล, วันเกิด และเวลาเกิด ให้ครบทุกช่อง',
+                icon: 'warning',
+                confirmButtonText: 'เข้าใจแล้ว',
+                confirmButtonColor: '#f59e0b',
+                background: '#1e293b',
+                color: '#fff'
+            });
             return;
         }
-        if (!hasPremiumAccess(member.tier) || (member.credits !== null && member.credits < 30)) { continueToPurchase(); return; }
-        if (member.credits === null) { setError('ยังตรวจสอบเครดิตไม่ได้ กรุณาลองใหม่'); return; }
-        if (!confirmUnlock) { setConfirmUnlock(true); return; }
-        inFlight.current = true; setBusy(true); setError('');
-        requestId.current ??= crypto.randomUUID();
+
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) {
+            const result = await Swal.fire({
+                title: 'กรุณาเข้าสู่ระบบ',
+                text: 'ท่านจำเป็นต้องเข้าสู่ระบบก่อนใช้งานฟีเจอร์วิเคราะห์ชื่อมงคลขั้นสูง',
+                icon: 'info',
+                showCancelButton: true,
+                confirmButtonText: 'เข้าสู่ระบบ',
+                cancelButtonText: 'ยกเลิก',
+                confirmButtonColor: '#f59e0b',
+                background: '#1e293b',
+                color: '#fff'
+            });
+
+            if (result.isConfirmed) {
+                router.push('/login');
+            }
+            return;
+        }
+
+        const { data: profile, error: profileError } = await supabase
+            .from('user_profiles')
+            .select('tier, credits, welcome_credits, welcome_credits_granted_at')
+            .eq('id', user.id)
+            .maybeSingle();
+
+        if (profileError || !profile) {
+            await Swal.fire({
+                title: 'เกิดข้อผิดพลาด',
+                text: 'ไม่สามารถตรวจสอบสถานะสมาชิกได้ กรุณาลองใหม่อีกครั้ง',
+                icon: 'error',
+                confirmButtonText: 'ตกลง',
+                background: '#1e293b',
+                color: '#fff'
+            });
+            return;
+        }
+
+        const normalizedTier = normalizeTier(profile.tier);
+        const latestCredits = calculateEffectiveCredits(profile);
+        setUserTier(normalizedTier);
+        setUserCredits(latestCredits);
+
+        if (normalizedTier !== 'vvip') {
+            const confirmation = await Swal.fire({
+                title: 'สมัครสมาชิก VVIP เพื่อวิเคราะห์',
+                text: `การวิเคราะห์ชื่อมงคลขั้นสูงจะเปิดให้เฉพาะสมาชิก VVIP เท่านั้น สมัครสมาชิก VVIP วันนี้เพียง ${VVIP_PRICE} บาท?`,
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: `ไปชำระ ${VVIP_PRICE} บาท`,
+                cancelButtonText: 'ยกเลิก',
+                confirmButtonColor: '#10b981',
+                cancelButtonColor: '#64748b',
+                background: '#1e293b',
+                color: '#fff',
+                iconColor: '#fcd34d'
+            });
+
+            if (confirmation.isConfirmed) {
+                router.push('/topup?plan=vvip');
+            }
+            return;
+        }
+
+        if (latestCredits < PREMIUM_ANALYSIS_COST) {
+            const topup = await Swal.fire({
+                title: 'เครดิตไม่เพียงพอ',
+                html: `<p style="color:#cbd5e1">การวิเคราะห์ต้องใช้ <strong style="color:#fbbf24">${PREMIUM_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#ef4444">${latestCredits} เครดิต</strong></p>`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'ไปเติมเครดิต',
+                cancelButtonText: 'ยกเลิก',
+                confirmButtonColor: '#f59e0b',
+                background: '#1e293b',
+                color: '#fff'
+            });
+
+            if (topup.isConfirmed) {
+                router.push('/topup');
+            }
+            return;
+        }
+
+        const confirmation = await Swal.fire({
+            title: 'ยืนยันการวิเคราะห์ชื่อมงคล',
+            html: `<p style="color:#cbd5e1">การวิเคราะห์จะใช้ <strong style="color:#fbbf24">${PREMIUM_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#34d399">${latestCredits} เครดิต</strong> (คงเหลือ ${latestCredits - PREMIUM_ANALYSIS_COST} เครดิต)</p>`,
+            icon: 'question',
+            showCancelButton: true,
+            confirmButtonText: `ยืนยัน (ใช้ ${PREMIUM_ANALYSIS_COST} เครดิต)`,
+            cancelButtonText: 'ยกเลิก',
+            confirmButtonColor: '#10b981',
+            cancelButtonColor: '#64748b',
+            background: '#1e293b',
+            color: '#fff'
+        });
+
+        if (!confirmation.isConfirmed) {
+            return;
+        }
+
+        let deducted = false;
+        setIsLoading(true);
+
         try {
-            const response = await fetch('/api/premium-analysis/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ draftId: preview.draftId, token: preview.token, requestId: requestId.current }) });
-            const payload = await response.json();
-            if (!response.ok || !payload.success) throw new Error(payload.error ?? 'ไม่สามารถเปิดชุดเต็มได้');
-            setResults(payload.results); setConfirmUnlock(false);
-            setMember(current => ({ ...current, credits: payload.remainingCredits }));
+            const { error: deductError } = await supabase.rpc('deduct_credits', { amount: PREMIUM_ANALYSIS_COST });
+            if (deductError) {
+                throw new Error('ไม่สามารถหักเครดิตได้ กรุณาลองใหม่');
+            }
+
+            deducted = true;
+            setUserCredits((prev) => {
+                if (prev === null) return latestCredits - PREMIUM_ANALYSIS_COST;
+                return Math.max(prev - PREMIUM_ANALYSIS_COST, 0);
+            });
             window.dispatchEvent(new Event('force_credits_update'));
-        } catch (reason) { setError(reason instanceof Error ? reason.message : 'ไม่สามารถเปิดชุดเต็มได้ กรุณาลองชุดเดิมอีกครั้ง'); }
-        finally { inFlight.current = false; setBusy(false); }
-    }
 
-    function favorite(name: string) {
-        if (!preview) return;
-        const next = favorites.includes(name) ? favorites.filter(item => item !== name) : favorites.length < 5 ? [...favorites, name] : favorites;
-        setFavorites(next); saveJourney(preview, next);
-    }
-    function compareFavorites() {
-        if (!preview || favorites.length < 2) return;
-        try { sessionStorage.setItem(COMPARISON_DRAFT_KEY, JSON.stringify({ names: favorites, surname: preview.input.surname, day: preview.day })); router.push('/compare-names'); }
-        catch { setError('กรุณาอนุญาตให้เบราว์เซอร์เก็บข้อมูลชั่วคราวเพื่อส่งชื่อไปเปรียบเทียบ'); }
-    }
+            const analysisBirthTime = isUnknownTime ? '12:00' : birthTime;
+            const birthDateObj = new Date(`${birthDate}T00:00:00`);
+            const dayKey = getAstrologicalDay(birthDateObj, analysisBirthTime);
 
-    const visibleResults = results ?? preview?.preview ?? [];
-    return (
-        <SoftYellowGlowBackground className="min-h-screen text-[#172033]">
-            <main className="mx-auto max-w-6xl px-4 pb-24 pt-10 sm:px-6 md:pt-32">
-                <header className="max-w-3xl">
-                    <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#856125]"><Sparkles size={18} aria-hidden="true" /> ชื่อที่เข้ากับคุณและนามสกุล</p>
-                    <h1 className="text-3xl font-extrabold leading-tight tracking-tight sm:text-4xl md:text-5xl">{segment === 'baby' ? 'คัดชื่อให้ลูก ด้วยความหมายที่คุณเลือก' : 'ชื่อใหม่ที่ตรงกับเป้าหมายของคุณ'}</h1>
-                    <p className="mt-5 max-w-[65ch] text-base leading-7 text-[#5a5a82]">ดูตัวอย่างเฉพาะนามสกุล 3 ชื่อก่อนสมัคร พร้อมคะแนนและเหตุผลประกอบ แล้วค่อยเลือกเปิดชุดเต็มด้วยเครดิต</p>
-                    <p className="mt-3 text-sm font-semibold text-[#856125]">แพ็กเริ่ม 249 บาท · ชุดเต็มครั้งละ 30 เครดิต · สูงสุด 20 ชื่อต่อชุด</p>
-                </header>
+            setAstrologicalDay(dayKey);
+            setDateDetails(formatThaiBirthDate(birthDate));
 
-                <div className="my-8 flex flex-wrap gap-3" aria-label="เป้าหมายการคัดชื่อ">
-                    {([['baby', 'ตั้งชื่อให้ลูก'], ['rename', 'เปลี่ยนชื่อของฉัน']] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={segment === value} onClick={() => setSegment(value)} className={`min-h-12 rounded-full border px-5 py-3 text-base font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600 ${segment === value ? 'border-[#172033] bg-[#172033] text-amber-200' : 'border-slate-300 bg-white text-slate-700 hover:border-amber-600'}`}>{label}</button>)}
+            const excludedNames = isNewBatch ? shownNames : [];
+            const generatedResults = generatePremiumNames(
+                surname,
+                dayKey,
+                focus,
+                20,
+                excludedNames,
+                premiumNameCatalog,
+            );
+
+            try {
+                await supabase.rpc('cleanup_analysis_history_by_tier');
+
+                await supabase.from('analysis_history').insert({
+                    user_id: user.id,
+                    type: 'premium_analysis',
+                    input_data: {
+                        surname,
+                        birthDate,
+                        birthTime: analysisBirthTime,
+                        focus,
+                        astDay: dayKey,
+                        isNewBatch
+                    },
+                    result_data: generatedResults
+                });
+            } catch (historyError) {
+                console.error('Failed to save premium analysis history:', historyError);
+            }
+
+            if (isNewBatch) {
+                setResults(generatedResults);
+                setShownNames((prev) => [...prev, ...generatedResults.map((item) => item.name)]);
+            } else {
+                setResults(generatedResults);
+                setShownNames(generatedResults.map((item) => item.name));
+                setHasAnalyzed(true);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        } catch (error: unknown) {
+            if (deducted) {
+                await supabase.rpc('deduct_credits', { amount: -PREMIUM_ANALYSIS_COST });
+                setUserCredits((prev) => (prev !== null ? prev + PREMIUM_ANALYSIS_COST : latestCredits));
+                window.dispatchEvent(new Event('force_credits_update'));
+            }
+
+            const errorMessage = error instanceof Error
+                ? error.message
+                : 'ไม่สามารถวิเคราะห์ชื่อมงคลได้ กรุณาลองใหม่';
+
+            await Swal.fire({
+                title: 'เกิดข้อผิดพลาด',
+                text: errorMessage,
+                icon: 'error',
+                confirmButtonText: 'ตกลง',
+                background: '#1e293b',
+                color: '#fff'
+            });
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
+    const handleReset = () => {
+        setHasAnalyzed(false);
+        setResults([]);
+        setShownNames([]);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+
+    // --- Components ---
+
+    const resultsContent = (
+        <div className="space-y-4 text-slate-100 md:space-y-6">
+
+            {/* Header / Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 pb-3">
+                <button
+                    onClick={handleReset}
+                    className="flex min-h-11 items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold text-slate-300 transition-colors hover:bg-slate-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+                >
+                    <ArrowLeft size={16} />
+                    <span>คำนวณใหม่</span>
+                </button>
+                <div className="flex items-center gap-3">
+                    <span className="text-slate-400 text-sm">ค้นพบ</span>
+                    <span className="text-xl font-bold text-amber-200">
+                        {results.length}
+                    </span>
+                    <span className="text-slate-400 text-sm">รายชื่อมงคล</span>
                 </div>
+            </div>
 
-                <form onSubmit={getPreview} className="grid gap-6 border-y border-slate-200 py-8 md:grid-cols-2">
-                    <div>
-                        <label htmlFor="naming-surname" className="text-base font-semibold">{segment === 'baby' ? 'นามสกุลของลูก' : 'นามสกุลของคุณ'}</label>
-                        <input id="naming-surname" name="surname" autoComplete="family-name" required maxLength={100} value={surname} onChange={event => setSurname(event.target.value)} className={fieldClass} placeholder="กรอกนามสกุลเพื่อคัดชื่อให้เข้ากัน" />
-                    </div>
-                    <div>
-                        <label htmlFor="naming-gender" className="text-base font-semibold">ลักษณะชื่อที่สนใจ</label>
-                        <select id="naming-gender" value={input.gender} onChange={event => setInput(current => ({ ...current, gender: event.target.value as PremiumInput['gender'] }))} className={fieldClass}><option value="all">ทุกชื่อ รวมชื่อใช้ได้ทุกเพศ</option><option value="female">ชื่อผู้หญิงและชื่อใช้ได้ทุกเพศ</option><option value="male">ชื่อผู้ชายและชื่อใช้ได้ทุกเพศ</option></select>
-                    </div>
-                    <div className="space-y-3">
-                        <label className="flex min-h-11 items-center gap-3 text-base font-semibold"><input type="checkbox" checked={useBirthDate} onChange={event => setUseBirthDate(event.target.checked)} className="h-5 w-5 accent-amber-700" /> ทราบวันเดือนปีเกิด</label>
-                        {useBirthDate ? <><label htmlFor="naming-date" className="text-sm text-slate-600">วันเดือนปีเกิด</label><input id="naming-date" type="date" required min="1907-01-01" max="2047-12-31" value={input.birthDate ?? ''} onChange={event => setInput(current => ({ ...current, birthDate: event.target.value || null }))} className={fieldClass} /><label htmlFor="naming-time" className="block text-sm text-slate-600">เวลาเกิด หากไม่ทราบให้เว้นว่าง</label><input id="naming-time" type="time" value={input.birthTime ?? ''} onChange={event => setInput(current => ({ ...current, birthTime: event.target.value || null }))} className={fieldClass} /><p className="text-sm leading-6 text-slate-600">หากไม่ทราบเวลา จะใช้ 12:00 น. เป็นสมมติฐานในการเลือกวันทางโหราศาสตร์</p></> : <><label htmlFor="naming-day" className="block text-sm text-slate-600">วันเกิดที่ต้องการใช้เป็นเงื่อนไข</label><select id="naming-day" value={input.day} onChange={event => setInput(current => ({ ...current, day: event.target.value as PremiumInput['day'] }))} className={fieldClass}>{namingDays.map((day, index) => <option key={day} value={day}>{dayLabels[index]}</option>)}</select><p className="text-sm leading-6 text-slate-600">ถ้ายังไม่ทราบวันเกิดจริง ผลนี้เป็นตัวอย่างตามวันที่เลือก คุณกลับมาคัดใหม่เมื่อทราบข้อมูลได้</p></>}
-                    </div>
-                    <div>
-                        <label htmlFor="naming-focus" className="text-base font-semibold">ด้านที่อยากให้ใช้จัดลำดับชื่อ</label>
-                        <select id="naming-focus" value={input.focus} onChange={event => setInput(current => ({ ...current, focus: event.target.value as PremiumInput['focus'] }))} className={fieldClass}>{Object.entries(focusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-                        <p className="mt-3 max-w-[55ch] text-sm leading-6 text-slate-600">ระบบตรวจอักษรกาลกิณีและเลขศาสตร์ร่วมกับนามสกุล แล้วจัดลำดับตามเป้าหมายที่เลือก</p>
-                    </div>
-                    <div className="md:col-span-2"><button disabled={busy} className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#c9933a] px-6 py-3 text-base font-bold text-[#211506] transition-colors hover:bg-[#d4a54e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2 disabled:opacity-60 sm:w-auto">{busy ? <Loader2 size={18} className="animate-spin" aria-hidden="true" /> : <Sparkles size={18} aria-hidden="true" />}ดูตัวอย่างชื่อฟรี 3 ชื่อ</button><span className="mt-3 block text-sm text-slate-600 sm:ml-4 sm:inline">ยังไม่ต้องสมัครและไม่ใช้เครดิต</span></div>
-                </form>
+            {/* Date Details Box */}
+            {dateDetails && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-700 bg-[#111c31] px-4 py-3 text-sm">
+                    <p className="font-semibold text-slate-100">
+                        วันเกิด <span className="font-bold text-amber-200">{dateDetails.dayOfWeek}</span>
+                    </p>
+                    <p className="text-slate-300">{dateDetails.fullSolarDateWithType}</p>
+                    <p className="w-full text-xs text-slate-300">จันทรคติ: {dateDetails.lunarDate}</p>
+                </div>
+            )}
 
-                <div aria-live="polite" className="mt-5">{error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-base leading-7 text-red-800">{error}</p>}{storageWarning && <p role="status" className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">{storageWarning}</p>}{busy && <p className="mt-3 text-sm text-slate-600">กำลังเตรียมข้อมูล กรุณารอสักครู่…</p>}</div>
+            {/* Recommendation Box */}
+            <div className="rounded-xl border border-emerald-500/35 bg-[#102a27] p-4 shadow-[inset_0_1px_0_rgba(167,243,208,0.08),0_8px_20px_rgba(2,44,34,0.16)]">
+                <h3 className="flex items-center gap-2 text-base font-bold text-emerald-200">
+                    <ShieldCheck size={18} aria-hidden="true" />
+                    ชื่อที่เหมาะกับนามสกุล <span className="min-w-0 break-words text-slate-100">{surname}</span>
+                </h3>
+                <p className="mt-2 text-sm leading-6 text-slate-300">
+                    คัดจากฐานพรีเมียม ตามวันทางโหราศาสตร์ นามสกุล และเป้าหมายที่คุณเลือก
+                </p>
+            </div>
 
-                {preview && <section id="name-preview" aria-labelledby="preview-title" className="scroll-mt-28 pt-10">
-                    <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-                        <div><p className="mb-2 text-sm font-semibold text-[#856125]">{results ? 'ชุดชื่อของคุณ' : 'ตัวอย่างที่คัดจากเงื่อนไขของคุณ'}</p><h2 id="preview-title" className="break-words text-2xl font-bold sm:text-3xl">ชื่อที่เข้ากับนามสกุล “{preview.input.surname}”</h2><p className="mt-3 text-sm leading-6 text-slate-600">{dayLabels[namingDays.indexOf(preview.day as typeof namingDays[number])]} · เน้น{focusLabels[preview.input.focus]} · พบ {preview.total} ชื่อที่ตรงเงื่อนไข</p></div>
-                        {member.id && <p className="text-sm text-slate-600">เครดิตพร้อมใช้ <strong className="text-slate-900">{member.credits ?? 'กำลังตรวจสอบ'}</strong></p>}
+            {/* Results Grid */}
+            <div className={`${styles.results} grid grid-cols-1 items-start md:grid-cols-2 xl:grid-cols-3`}>
+                {results.length > 0 ? results.map((result, idx) => {
+                    const isPremium = result.grade === 'A+';
+                    return (
+                        <article
+                            key={idx}
+                            className={`${styles.resultCard} group relative flex min-w-0 flex-col justify-between overflow-hidden border transition-[transform,box-shadow,border-color] duration-200 hover:-translate-y-0.5 motion-reduce:transform-none
+                                ${isPremium
+                                    ? 'border-amber-400/60 bg-[#17233a] shadow-[0_12px_30px_rgba(0,0,0,0.2)] hover:border-amber-300'
+                                    : 'border-slate-700 bg-[#131e33] hover:border-slate-500'
+                                }`}
+                        >
+                            {/* Decorative Elements for Premium Cards */}
+                            {isPremium && (
+                                <>
+                                    <div className="absolute top-4 right-4 text-amber-300">
+                                        <Crown size={18} aria-hidden="true" />
+                                    </div>
+                                </>
+                            )}
+
+                            <div>
+                                <div className="mb-3 flex flex-wrap items-center gap-2 pr-5">
+                                    <div className={`px-3 py-1 rounded-lg text-xs font-bold font-mono border ${isPremium
+                                        ? 'bg-amber-950/40 text-amber-300 border-amber-500/30'
+                                        : 'border-slate-600 bg-slate-800 text-slate-200'
+                                        }`}>
+                                        Grade {result.grade}
+                                    </div>
+                                    <span className="text-xs text-slate-300">ผลรวม {result.totalScore}</span>
+                                </div>
+
+                                <h3 className="mb-2 text-3xl font-black text-white">
+                                    {result.name}
+                                </h3>
+                                <PremiumAnalysisNameDetails result={result} />
+
+                                <details className={styles.resultNotes}>
+                                    <summary>เหตุผลที่คัดชื่อนี้ <ChevronDown size={14} aria-hidden="true" /></summary>
+                                    <div className="space-y-2 pb-2">
+                                        {result.notes.map((note, i) => (
+                                            <div key={i} className="flex items-start gap-2.5 text-sm leading-6 text-slate-300">
+                                                <CheckCircle2 size={15} className={`mt-0.5 shrink-0 ${isPremium ? 'text-amber-400' : 'text-emerald-500/70'}`} />
+                                                <span className="opacity-90">{note}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </details>
+                            </div>
+
+
+                            {/* ปุ่มออกใบรับรองมงคล */}
+                            <div className="mt-1">
+                                <CertificateGenerator
+                                    name={result.name}
+                                    surname={surname}
+                                    grade={result.grade}
+                                    totalScore={result.totalScore}
+                                    day={astrologicalDay}
+                                    prediction={{
+                                        level: result.grade === 'A+' ? 'ชื่อมงคลระดับสูงสุด' : result.grade === 'A' ? 'ชื่อมงคลระดับสูง' : 'ชื่อมงคล',
+                                        desc: result.meaning
+                                    }}
+                                    compact
+                                />
+                            </div>
+                        </article>
+                    );
+                }) : (
+                    <div className="col-span-full rounded-2xl border border-dashed border-slate-600 bg-[#111c31] py-20 text-center text-slate-300">
+                        <AlertCircle size={48} className="mx-auto mb-4 opacity-30" />
+                        <p className="text-xl font-bold text-slate-300">ไม่พบรายชื่อที่ตรงกับเงื่อนไข</p>
+                        <p className="mt-2 text-sm text-slate-500">กรุณาลองเปลี่ยนค่าพลัง (Focus) หรือตรวจสอบข้อมูลอีกครั้ง</p>
                     </div>
-                    <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">{visibleResults.map(result => <article key={result.name} className="rounded-2xl border border-slate-700 bg-[#131e33] p-5 text-slate-100 sm:p-6">
-                        <div className="mb-5 flex items-center justify-between gap-3"><span className="rounded-md border border-amber-300/40 px-2.5 py-1 text-sm font-semibold text-amber-200">เกรด {result.grade} · ผลรวม {result.totalScore}</span><button type="button" aria-label={`${favorites.includes(result.name) ? 'นำออกจาก' : 'เพิ่มใน'}ชื่อที่ชอบ ${result.name}`} aria-pressed={favorites.includes(result.name)} onClick={() => favorite(result.name)} className="flex min-h-11 min-w-11 items-center justify-center rounded-full text-amber-200 hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300"><Heart size={20} fill={favorites.includes(result.name) ? 'currentColor' : 'none'} aria-hidden="true" /></button></div>
-                        <h3 className="mb-3 break-words text-3xl font-bold">{result.name}</h3><PremiumAnalysisNameDetails result={result} />
-                        <ul className="mt-4 space-y-2 border-t border-slate-700 pt-4">{result.notes.map(note => <li key={note} className="flex gap-2 text-sm leading-6 text-slate-300"><Check size={16} className="mt-1 shrink-0 text-amber-200" aria-hidden="true" />{note}</li>)}</ul>
-                        {results && <div className="mt-5"><CertificateGenerator name={result.name} surname={preview.input.surname} grade={result.grade} totalScore={result.totalScore} day={preview.day} prediction={{ level: `เกรด ${result.grade}`, desc: result.meaning }} compact /></div>}
-                    </article>)}</div>
+                )}
 
-                    {!results && preview.total > 3 && <div className="mt-6 rounded-2xl border border-amber-300/50 bg-[#172033] p-6 text-slate-100 sm:p-8">
-                        <div className="max-w-2xl"><p className="mb-3 flex items-center gap-2 text-sm font-semibold text-amber-200"><LockKeyhole size={17} aria-hidden="true" />ยังมีอีก {preview.total - 3} ชื่อในชุดนี้</p><h3 className="text-2xl font-bold">เลือกชื่อที่มั่นใจ จากชุดเต็มพร้อมเหตุผล</h3><p className="mt-3 text-base leading-7 text-slate-300">เปิดครบ {preview.total} ชื่อ รวมตัวอย่าง 3 ชื่อด้านบน บันทึกชื่อที่ชอบ และนำไปเปรียบเทียบก่อนตัดสินใจ</p><p className="mt-3 text-sm leading-6 text-slate-300">ใช้ 30 เครดิตเมื่อเปิดชุดเต็ม · แพ็ก 249 บาทได้ 350 เครดิต · เปิดชุดเดิมซ้ำได้ตามระยะเก็บประวัติโดยไม่ใช้เครดิตเพิ่ม</p></div>
-                        {confirmUnlock ? <div role="group" aria-label="ยืนยันการใช้เครดิต" className="mt-6 border-t border-slate-600 pt-5"><p className="mb-4 text-base font-semibold">ใช้ 30 เครดิต · คงเหลือ {(member.credits ?? 0) - 30} เครดิตหลังเปิดชุดนี้</p><div className="flex flex-wrap gap-3"><button onClick={() => void unlock()} disabled={busy} className="min-h-12 rounded-xl bg-amber-300 px-6 py-3 font-bold text-[#172033] focus-visible:ring-2 focus-visible:ring-amber-100 disabled:opacity-60">{busy ? 'กำลังเปิดชุดชื่อ…' : 'ยืนยันใช้ 30 เครดิต'}</button><button onClick={() => setConfirmUnlock(false)} disabled={busy} className="min-h-12 rounded-xl border border-slate-500 px-5 py-3 font-semibold">กลับไปดูตัวอย่าง</button></div></div> : <div className="mt-6 flex flex-wrap items-center gap-4"><button type="button" onClick={() => void unlock()} disabled={busy || member.credits === null} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#c9933a] px-6 py-3 text-base font-bold text-[#211506] transition-colors hover:bg-[#d4a54e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-200 disabled:opacity-60">{member.id && hasPremiumAccess(member.tier) && (member.credits ?? 0) >= 30 ? 'เปิดชุดเต็ม · 30 เครดิต' : 'เลือกแพ็กเริ่ม 249 บาท'}<ArrowRight size={18} aria-hidden="true" /></button>{!member.id && <button type="button" onClick={() => { if (saveJourney(preview, favorites)) router.push(`/login?redirect=${encodeURIComponent(returnPath())}`); }} className="min-h-12 px-2 py-3 text-sm font-semibold text-slate-200 underline underline-offset-4">มีบัญชีและเครดิตแล้ว เข้าสู่ระบบ</button>}</div>}
-                    </div>}
-                    {!results && preview.total <= 3 && <p className="mt-5 rounded-xl bg-emerald-50 p-4 text-base text-emerald-900">พบเพียง {preview.total} ชื่อในเงื่อนไขนี้ จึงเปิดให้ดูครบโดยไม่ใช้เครดิต</p>}
-                    {favorites.length > 0 && <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-y border-slate-200 py-5"><p className="text-sm leading-6 text-slate-700">ชื่อที่ชอบ {favorites.length}/5: {favorites.join(' · ')}</p><button type="button" disabled={favorites.length < 2} onClick={compareFavorites} className="min-h-11 rounded-xl border border-slate-300 bg-white px-5 py-3 font-semibold text-slate-800 disabled:opacity-50">เปรียบเทียบชื่อที่ชอบ {favorites.length >= 2 ? '→' : '(เลือกอย่างน้อย 2 ชื่อ)'}</button></div>}
-                    {results && <div className="mt-6 flex flex-wrap items-center gap-4"><p className="flex items-center gap-2 text-sm font-semibold text-emerald-800"><CheckCircle2 size={18} aria-hidden="true" />เปิดชุดชื่อสำเร็จ เก็บไว้ในประวัติแล้ว</p><Link href="/history" className="min-h-11 px-2 py-3 text-sm font-semibold underline underline-offset-4">ดูประวัติของฉัน</Link><button type="button" onClick={() => void getPreview(undefined, true)} disabled={busy} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-semibold disabled:opacity-50"><RefreshCw size={16} aria-hidden="true" />ดูตัวอย่างชุดถัดไปฟรี</button></div>}
-                    <p className="mt-6 max-w-[75ch] text-sm leading-6 text-slate-600">ผลคัดชื่อเป็นข้อมูลตามศาสตร์ความเชื่อเพื่อประกอบการพิจารณา โปรดเลือกชื่อโดยคำนึงถึงความหมาย การออกเสียง และความเหมาะสมในการใช้จริง</p>
-                </section>}
+                {/* Load More Button */}
+                {results.length > 0 && (
+                    <div className="col-span-full pt-4 md:pt-8 flex justify-center pb-12">
+                        <button
+                            onClick={() => handleAnalyze(true)}
+                            disabled={isLoading || isPremiumNameCatalogLoading}
+                            data-track="premiumAnalysis.results.reroll"
+                            className="group relative inline-flex w-full sm:w-auto items-center justify-center gap-3 md:gap-4 px-4 sm:px-8 md:px-10 py-4 md:py-5 bg-gradient-to-b from-slate-800 to-slate-900 rounded-2xl border border-amber-500/20 hover:border-amber-500/50 shadow-lg shadow-black/40 transition-all hover:-translate-y-1 hover:shadow-amber-500/10 overflow-hidden"
+                        >
+                            <div className="absolute inset-0 bg-amber-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                            <div className="bg-amber-500/20 p-2 rounded-full group-hover:bg-amber-500/30 transition-colors">
+                                <RefreshCw size={24} className="text-amber-400 group-hover:rotate-180 transition-transform duration-700" />
+                            </div>
+                            <div className="flex flex-col items-start">
+                                <span className="text-lg font-bold text-amber-100 group-hover:text-white">ค้นหารายชื่อชุดใหม่</span>
+                                <span className="text-xs text-amber-500/80">สุ่มใหม่โดยใช้เงื่อนไขเดิม</span>
+                            </div>
+                            <div className="ml-0 md:ml-4 px-3 py-1 bg-amber-500/20 rounded-full border border-amber-500/20">
+                                <span className="text-xs font-bold text-amber-400 flex items-center gap-1">
+                                    -{PREMIUM_ANALYSIS_COST} <Coins size={10} />
+                                </span>
+                            </div>
+                        </button>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
 
-                {!preview && <section className="mt-12 grid gap-6 border-b border-slate-200 pb-10 sm:grid-cols-3" aria-label="สิ่งที่จะได้รับ">{[['คัดร่วมกับนามสกุล', 'ดูคะแนนชื่อและนามสกุลร่วมกัน พร้อมตรวจอักษรตามวันที่เลือก'], ['มีเหตุผลประกอบทุกชื่อ', 'เห็นเกรด ผลรวม และเหตุผลที่ระบบจัดลำดับให้คุณ'], ['เลือกก่อนตัดสินใจ', 'บันทึกชื่อที่ชอบแล้วนำมาเปรียบเทียบ 2–3 ชื่อฟรี']].map(([title, description]) => <div key={title}><h2 className="text-lg font-bold">{title}</h2><p className="mt-2 text-base leading-7 text-slate-600">{description}</p></div>)}</section>}
-                <Link href="/name-check" className="mt-8 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-700"><ArrowLeft size={16} aria-hidden="true" />กลับไปวิเคราะห์ชื่อเดิมฟรี</Link>
+    const formContent = (
+        <div className="relative mx-auto max-w-6xl overflow-visible px-0 sm:px-2 md:px-4">
+
+            <div className={styles.formIntro}>
+                <h2>ข้อมูลสำหรับคัดชื่อ</h2>
+                <div className={styles.progress} role="status" aria-live="polite">
+                    <span>ข้อมูลครบ {completedProfileSteps}/3</span>
+                    <div className={styles.progressTrack} aria-hidden="true"><div style={{ width: `${(completedProfileSteps / 3) * 100}%` }} /></div>
+                </div>
+            </div>
+
+            <div className={`${styles.formGrid} relative z-10 grid grid-cols-1 lg:grid-cols-12`}>
+
+                {/* Left Column: Personal Inputs (User Data) */}
+                <section className={`${styles.profileCard} lg:col-span-5`} aria-labelledby="premium-profile-heading">
+
+                    <div className={styles.stepHeading}>
+                        <span className={styles.stepNumber}>1</span>
+                        <h3 id="premium-profile-heading">ข้อมูลส่วนตัว</h3>
+                    </div>
+
+                    {/* Surname */}
+                    <div className="space-y-2 md:space-y-3">
+                        <label htmlFor="premium-surname" className="ml-1 text-sm font-bold text-[#2f2f4f]">นามสกุล <span className="text-red-500">*</span></label>
+                        <div className="relative group">
+                            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-[#9b8ec4] transition-colors group-focus-within:text-[#a67828]">
+                                <User size={20} className="w-5 h-5 md:w-5 md:h-5" />
+                            </div>
+                            <input
+                                id="premium-surname"
+                                type="text"
+                                value={surname}
+                                onChange={(e) => setSurname(e.target.value)}
+                                placeholder="นามสกุลที่ใช้ร่วมกับชื่อใหม่"
+                                autoComplete="family-name"
+                                className={`${styles.surnameInput} w-full rounded-xl border pl-11 pr-4 text-base font-medium text-[#1a1a3e] transition-[border-color,box-shadow] placeholder:font-normal placeholder:text-[#9290a8] focus:border-[#b98228] focus:outline-none focus:ring-4 focus:ring-[#e8c87e]/25`}
+                            />
+                        </div>
+                    </div>
+
+                    {/* Birth Date & Time */}
+                    <div className={`${styles.birthFields} grid grid-cols-1`}>
+                        {/* Birth Date (Dropdowns) */}
+                        <div className="space-y-2 md:space-y-3">
+                            <p className="ml-1 text-sm font-bold text-[#2f2f4f]">วันเกิด <span className="text-xs font-normal text-[#5a5a82]">(พ.ศ.)</span></p>
+                            <div className={`${styles.dateGrid} grid`}>
+                                {/* Day */}
+                                <div className="col-span-4 sm:col-span-3 relative">
+                                    <SearchableSelect
+                                        value={selectedDay}
+                                        onChange={setSelectedDay}
+                                        options={DAYS}
+                                        placeholder="วัน"
+                                        ariaLabel="วันเกิด"
+                                        searchPlaceholder="ค้นหาวัน..."
+                                        variant="light"
+                                    />
+                                </div>
+
+                                {/* Month */}
+                                <div className="col-span-8 sm:col-span-5 relative">
+                                    <SearchableSelect
+                                        value={selectedMonth}
+                                        onChange={setSelectedMonth}
+                                        options={THAI_MONTHS.map(month => ({ value: month, label: month.split(' (')[0] }))}
+                                        placeholder="เดือน"
+                                        ariaLabel="เดือนเกิด"
+                                        searchPlaceholder="ค้นหาเดือน..."
+                                        variant="light"
+                                    />
+                                </div>
+
+                                {/* Year */}
+                                <div className="col-span-12 sm:col-span-4 relative">
+                                    <SearchableSelect
+                                        value={selectedYear}
+                                        onChange={setSelectedYear}
+                                        options={YEARS.map(y => ({ value: y.val, label: y.label.split(' / ')[0] }))}
+                                        placeholder="ปี พ.ศ."
+                                        ariaLabel="ปีเกิด พ.ศ."
+                                        searchPlaceholder="ค้นหาปี พ.ศ...."
+                                        variant="light"
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Birth Time */}
+                        <div className="space-y-2 md:space-y-3">
+                            <div className={styles.timeHeading}>
+                                <p className="ml-1 text-sm font-bold text-[#2f2f4f]">เวลาเกิด</p>
+                                <label htmlFor="unknownTime" className={styles.unknownTime}>
+                                    <input
+                                        type="checkbox"
+                                        id="unknownTime"
+                                        checked={isUnknownTime}
+                                        onChange={(e) => {
+                                            setIsUnknownTime(e.target.checked);
+                                            if (e.target.checked) setBirthTime('');
+                                        }}
+                                        className="rounded border-[#ddddf0] bg-[#fafafd] text-[#c9933a] focus:ring-[#e8c87e]"
+                                    />
+                                    ไม่ทราบเวลา
+                                </label>
+                            </div>
+                            <div className={`${styles.timeGrid} grid grid-cols-2 gap-3 md:gap-4 ${isUnknownTime ? 'opacity-50 pointer-events-none' : ''}`}>
+                                {/* Hour */}
+                                <div className="relative">
+                                    <SearchableSelect
+                                        value={selectedHour}
+                                        onChange={setSelectedHour}
+                                        options={HOURS}
+                                        disabled={isUnknownTime}
+                                        placeholder="นาฬิกา"
+                                        ariaLabel="ชั่วโมงเกิด"
+                                        searchPlaceholder="ค้นหา..."
+                                        variant="light"
+                                    />
+                                </div>
+
+                                {/* Minute */}
+                                <div className="relative">
+                                    <SearchableSelect
+                                        value={selectedMinute}
+                                        onChange={setSelectedMinute}
+                                        options={MINUTES}
+                                        disabled={isUnknownTime}
+                                        placeholder="นาที"
+                                        ariaLabel="นาทีเกิด"
+                                        searchPlaceholder="ค้นหา..."
+                                        variant="light"
+                                    />
+                                </div>
+                            </div>
+                            <p className={styles.timeHelp}>ใช้เวลาเกิดประกอบการกำหนดวันทางโหราศาสตร์</p>
+                        </div>
+                    </div>
+
+                    {/* Gender */}
+                    <div className="space-y-2 md:space-y-3">
+                        <label className="ml-1 text-sm font-bold text-[#2f2f4f]">เพศ</label>
+                        <div className="grid grid-cols-2 gap-3 p-0 md:p-1">
+                            <button
+                                type="button"
+                                onClick={() => setGender('male')}
+                                aria-pressed={gender === 'male'}
+                                className={`min-h-12 rounded-lg border py-3 text-sm font-bold transition-colors duration-200 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 ${gender === 'male'
+                                    ? 'border-[#c9933a] bg-[#fff9eb] text-[#1a1a3e] ring-2 ring-[#e8c87e]/35'
+                                    : 'border-[#ddddf0] bg-[#fafafd] text-[#5a5a82] hover:border-[#9b8ec4] hover:text-[#1a1a3e]'
+                                    }`}
+                            >
+                                <Mars className="h-4 w-4" />
+                                <span>ชาย</span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setGender('female')}
+                                aria-pressed={gender === 'female'}
+                                className={`min-h-12 rounded-lg border py-3 text-sm font-bold transition-colors duration-200 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 ${gender === 'female'
+                                    ? 'border-[#c9933a] bg-[#fff9eb] text-[#1a1a3e] ring-2 ring-[#e8c87e]/35'
+                                    : 'border-[#ddddf0] bg-[#fafafd] text-[#5a5a82] hover:border-[#9b8ec4] hover:text-[#1a1a3e]'
+                                    }`}
+                            >
+                                <Venus className="h-4 w-4" />
+                                <span>หญิง</span>
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                {/* Right Column: Focus Selection (Grid Cards) */}
+                <section className="flex h-full flex-col lg:col-span-7" aria-labelledby="premium-focus-heading">
+                    <div className={styles.stepHeading}>
+                        <span className={styles.stepNumber}>2</span>
+                        <h3 id="premium-focus-heading">เลือกด้านที่อยากส่งเสริม</h3>
+                    </div>
+
+                    <div className={styles.focusGrid}>
+                        {focusOptions.map((option) => {
+                            const isActive = focus === option.key;
+                            return (
+                                <button
+                                    type="button"
+                                    key={option.key}
+                                    onClick={() => setFocus(option.key)}
+                                    aria-pressed={isActive}
+                                    className={`${styles.focusCard} group relative flex items-center hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 motion-reduce:transform-none`}
+                                >
+
+                                    {/* Icon Box */}
+                                    <div className={styles.focusIcon}>
+                                        {React.cloneElement(option.icon as React.ReactElement<{ size: number }>, { size: 24 })}
+                                        {isActive ? <span className={styles.selectedMark}><Check size={11} aria-hidden="true" /></span> : null}
+                                    </div>
+
+                                    {/* Text Content */}
+                                    <div className={`${styles.focusText} flex-1 text-left z-10`}>
+                                        <div className="flex items-center gap-2">
+                                            <h4 className="font-bold text-[#2f2f4f]">
+                                                {option.title}
+                                            </h4>
+                                        </div>
+                                        <p>
+                                            {option.subtitle}
+                                        </p>
+                                    </div>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <div className={styles.focusHint}>
+                        <Info size={16} className="mt-0.5 shrink-0 text-[#8a79b5]" />
+                        <span>เลือกได้ 1 ด้านเพื่อจัดอันดับชื่อ โดยยังตรวจองค์ประกอบด้านอื่นครบ</span>
+                    </div>
+                </section>
+            </div>
+
+            {/* Bottom Action Area */}
+            <div className={`${styles.actionArea} relative z-10 border-t border-[#e4dfd4]`}>
+                <div className="flex flex-col items-center justify-center space-y-4">
+                    <button
+                        type="button"
+                        onClick={() => handleAnalyze(false)}
+                        disabled={isLoading || isPremiumNameCatalogLoading}
+                        data-track="premiumAnalysis.form.analyze"
+                        className="group relative mx-auto w-full overflow-hidden rounded-2xl border border-[#39405a] bg-[#171a34] shadow-[0_18px_36px_rgba(26,26,62,0.18)] transition-[background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:bg-[#202443] hover:shadow-[0_22px_42px_rgba(26,26,62,0.23)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 md:max-w-4xl motion-reduce:transform-none"
+                    >
+                        <div className={`${styles.actionInner} relative flex items-center justify-between`}>
+                            <div className="flex min-w-0 items-center gap-3.5 sm:gap-5">
+                                <div className="hidden shrink-0 rounded-lg bg-[#f1cf78] p-2.5 text-[#47300c] sm:block">
+                                    {isLoading || isPremiumNameCatalogLoading ? <span className="block animate-spin"><RefreshCw className="h-5 w-5 md:h-6 md:w-6" /></span> : <Sparkles className="h-5 w-5 md:h-6 md:w-6" />}
+                                </div>
+                                <div className={`${styles.actionText} min-w-0 text-left leading-tight`}>
+                                    <h3 className="mt-1 text-base font-black leading-tight text-[#fbfaff] sm:text-lg">
+                                        {isPremiumNameCatalogLoading ? 'กำลังเตรียมรายชื่อ…' : isLoading ? 'กำลังคัดชื่อ…' : 'เริ่มคัดชื่อ'}
+                                    </h3>
+                                    <p className="text-[#d7d4e1]">20 รายชื่อ<span className="hidden sm:inline"> พร้อมคะแนนและเหตุผล</span></p>
+                                </div>
+                            </div>
+                            <div className={`${styles.actionPrice} inline-flex shrink-0 items-center justify-center bg-[#f1cf78] text-[#302006] shadow-[0_5px_18px_rgba(241,207,120,0.18)]`}>
+                                <span className="text-center text-sm font-extrabold leading-tight">
+                                    {userTier === 'vvip'
+                                        ? `ใช้ ${PREMIUM_ANALYSIS_COST} เครดิต`
+                                        : `ดูสิทธิ์ VVIP ${VVIP_PRICE} บาท`}
+                                </span>
+                                <ChevronRight className="h-4 w-4 shrink-0" />
+                            </div>
+                        </div>
+                    </button>
+
+                    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-xs font-medium text-[#686885] md:text-sm">
+                        <span className="inline-flex items-center gap-1.5"><ShieldCheck size={15} className="text-emerald-600" />ข้อมูลถูกเก็บเป็นความลับ</span>
+                        <span className="inline-flex items-center gap-1.5"><CheckCircle2 size={15} className="text-emerald-600" />ยืนยันก่อนหักเครดิตทุกครั้ง</span>
+                        {userTier === 'vvip' && userCredits !== null ? (
+                            <span className="inline-flex items-center gap-1.5 font-bold text-[#8a611b]"><Coins size={15} />เครดิตคงเหลือ {userCredits}</span>
+                        ) : (
+                            <span className="inline-flex items-center gap-1.5"><Info size={15} className="text-[#8a79b5]" />สมาชิก VVIP ใช้ 30 เครดิตต่อครั้ง</span>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+
+    return (
+        <SoftYellowGlowBackground className="font-sans overflow-x-hidden selection:bg-amber-500/30">
+
+            <main className={`${styles.page} relative min-h-screen w-full px-4 pb-32 text-slate-900 md:pb-20`}>
+                <div className="relative z-10 mx-auto max-w-7xl px-0 sm:px-6 lg:px-8 space-y-6 md:space-y-8">
+
+                    {/* Header Section */}
+                    <header className={`${styles.hero} space-y-2`}>
+                        <div className="inline-flex items-center gap-2 rounded-full border border-[#e8c87e] bg-[#fff9eb] px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-[#a67828] md:px-4 md:text-xs">
+                            <Crown size={14} />
+                            <span>คัดชื่อเฉพาะบุคคล</span>
+                        </div>
+
+                        <div className="space-y-2">
+                            <h1 className="font-black tracking-tight text-slate-950">
+                                วิเคราะห์ชื่อมงคลขั้นสูง
+                            </h1>
+                        </div>
+
+                        <p className="text-[#5a5a82]">
+                            เลือกชื่อจากวันเกิด นามสกุล และเป้าหมายที่คุณอยากส่งเสริม
+                        </p>
+                    </header>
+
+                    {/* Main Content Area */}
+                    <div className={`relative mx-auto max-w-6xl overflow-hidden rounded-[1.5rem] border px-4 py-6 shadow-[0_12px_36px_rgba(26,26,62,0.12)] sm:px-6 md:rounded-[2rem] md:px-10 md:py-10 ${hasAnalyzed
+                        ? 'border-[#263552] bg-[#0b1220] text-slate-100'
+                        : `${styles.formSurface} text-[#1a1a3e]`
+                        }`}>
+                        {!hasAnalyzed ? formContent : resultsContent}
+                    </div>
+
+                    {/* ==================== SEO CONTENT SECTION (Below the Fold) ==================== */}
+                    {!hasAnalyzed && (
+                        <section className="mt-10 space-y-10 pb-12 text-[#1a1a3e] md:space-y-14 md:pb-20">
+
+                            {/* Section A: ความแตกต่างของการ "วิเคราะห์ขั้นสูง" */}
+                            <div className="mx-auto max-w-6xl rounded-[1.5rem] border border-[#ddddf0] bg-[#fefeff] px-5 py-10 shadow-sm sm:px-8 md:rounded-[2rem] md:px-12 md:py-14">
+                                <h2 className="mx-auto mb-6 max-w-3xl text-center text-2xl font-black leading-tight tracking-tight text-[#1a1a3e] md:text-4xl">
+                                    ความแตกต่างของ <span className="text-[#a67828]">&quot;วิเคราะห์ชื่อมงคลขั้นสูง&quot;</span>
+                                </h2>
+                                <div className="mx-auto mb-10 max-w-3xl text-center md:mb-12">
+                                    <p className="text-base leading-8 text-[#5a5a82] md:text-lg">
+                                        {premiumCurationDescription} บริการนี้คัดจากฐานดังกล่าวตามวันทางโหราศาสตร์ ผลรวมชื่อกับนามสกุล และเป้าหมายที่เลือก
+                                    </p>
+                                </div>
+
+                                <div className="mx-auto grid max-w-5xl divide-y divide-[#ddddf0] border-y border-[#ddddf0] md:grid-cols-3 md:divide-x md:divide-y-0">
+                                        <div className="p-5 md:px-7 md:py-6">
+                                            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[#eeebf8]">
+                                                <Clock className="h-5 w-5 text-[#6f6299]" />
+                                            </div>
+                                            <h3 className="mb-2 text-lg font-bold text-[#1a1a3e]">เวลาตกฟาก</h3>
+                                            <p className="text-sm leading-7 text-[#5a5a82]">ใช้เวลาเกิดประกอบการกำหนดวันทางโหราศาสตร์ตามเกณฑ์ของระบบ</p>
+                                        </div>
+                                        <div className="p-5 md:px-7 md:py-6">
+                                            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[#eeebf8]">
+                                                <Target className="h-5 w-5 text-[#6f6299]" />
+                                            </div>
+                                            <h3 className="mb-2 text-lg font-bold text-[#1a1a3e]">เจาะลึกเฉพาะด้าน</h3>
+                                            <p className="text-sm leading-7 text-[#5a5a82]">เลือก Focus ได้ว่าต้องการเสริมดวงด้านไหน</p>
+                                        </div>
+                                        <div className="p-5 md:px-7 md:py-6">
+                                            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-[#eeebf8]">
+                                                <TrendingUp className="h-5 w-5 text-[#6f6299]" />
+                                            </div>
+                                            <h3 className="mb-2 text-lg font-bold text-[#1a1a3e]">Personalization</h3>
+                                            <p className="text-sm leading-7 text-[#5a5a82]">ผลลัพธ์เฉพาะบุคคล ไม่ใช่สูตรสำเร็จรูป</p>
+                                        </div>
+                                    </div>
+                                </div>
+
+                            {/* Section B: เจาะลึก 5 ด้านที่เลือกเน้นได้ */}
+                            <div className="mx-auto max-w-6xl rounded-[1.5rem] border border-[#dcd7ed] bg-[#eeebf8] px-5 py-10 sm:px-8 md:rounded-[2rem] md:px-12 md:py-14">
+                                <h2 className="mb-4 text-center text-2xl font-black tracking-tight text-[#1a1a3e] md:text-4xl">
+                                    เจาะลึก <span className="text-[#a67828]">5 ด้าน</span> ที่คุณเลือกเน้นได้
+                                </h2>
+                                <p className="mx-auto mb-10 max-w-2xl text-center text-base leading-8 text-[#5a5a82] md:text-lg">
+                                    เลือก Focus ที่ต้องการ ระบบจะคำนวณหาชื่อที่เสริมดวงด้านนั้นโดยเฉพาะ
+                                </p>
+
+                                <div className="grid gap-x-10 gap-y-0 md:grid-cols-2">
+                                    <div className="border-b border-[#d5cfe7] py-6">
+                                        <div className="flex items-center gap-3 mb-3">
+                                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#fefeff] text-[#a67828]">
+                                                <Coins className="h-5 w-5" />
+                                            </div>
+                                            <h3 className="text-lg font-bold text-[#1a1a3e]">การเงิน</h3>
+                                        </div>
+                                        <p className="text-sm leading-7 text-[#5a5a82]">
+                                            วิเคราะห์หาเลขที่ดึงดูดทรัพย์และสภาพคล่อง ตัดตัวเลขที่ทำให้เก็บเงินไม่อยู่
+                                        </p>
+                                    </div>
+
+                                    <div className="border-b border-[#d5cfe7] py-6">
+                                        <div className="flex items-center gap-3 mb-3">
+                                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#fefeff] text-[#6f6299]">
+                                                <Briefcase className="h-5 w-5" />
+                                            </div>
+                                            <h3 className="text-lg font-bold text-[#1a1a3e]">การงาน</h3>
+                                        </div>
+                                        <p className="text-sm leading-7 text-[#5a5a82]">
+                                            เน้นเลขกลุ่มอำนาจบารมี (วรรคเดช) เพื่อการเลื่อนขั้นและเป็นเจ้าคนนายคน
+                                        </p>
+                                    </div>
+
+                                    <div className="border-b border-[#d5cfe7] py-6">
+                                        <div className="flex items-center gap-3 mb-3">
+                                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#fefeff] text-[#6f6299]">
+                                                <Heart className="h-5 w-5" />
+                                            </div>
+                                            <h3 className="text-lg font-bold text-[#1a1a3e]">ความรัก</h3>
+                                        </div>
+                                        <p className="text-sm leading-7 text-[#5a5a82]">
+                                            ตรวจสอบเลขเสน่ห์และคู่ครอง แก้ดวงอาภัพรักจากชื่อเดิม
+                                        </p>
+                                    </div>
+
+                                    <div className="border-b border-[#d5cfe7] py-6">
+                                        <div className="flex items-center gap-3 mb-3">
+                                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#fefeff] text-[#6f6299]">
+                                                <Activity className="h-5 w-5" />
+                                            </div>
+                                            <h3 className="text-lg font-bold text-[#1a1a3e]">สุขภาพ</h3>
+                                        </div>
+                                        <p className="text-sm leading-7 text-[#5a5a82]">
+                                            หาเลขที่ส่งเสริมความแข็งแรง หลีกเลี่ยงเลขที่ทำให้อ่อนไหวด้านสุขภาพ
+                                        </p>
+                                    </div>
+
+                                    <div className="py-6 md:col-span-2 md:max-w-[calc(50%-1.25rem)]">
+                                        <div className="flex items-center gap-3 mb-3">
+                                            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#fefeff] text-[#6f6299]">
+                                                <HelpingHand className="h-5 w-5" />
+                                            </div>
+                                            <h3 className="text-lg font-bold text-[#1a1a3e]">อุปถัมภ์</h3>
+                                        </div>
+                                        <p className="text-sm leading-7 text-[#5a5a82]">
+                                            เสริมดวงผู้ใหญ่เมตตา มีคนคอยช่วยเหลือ ได้รับการสนับสนุน
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Section C: ตารางเปรียบเทียบ Free vs Premium */}
+                            <div className="mx-auto max-w-6xl rounded-[1.5rem] border border-[#ddddf0] bg-[#fefeff] px-4 py-10 shadow-sm sm:px-8 md:rounded-[2rem] md:px-12 md:py-14">
+                                <h2 className="mb-8 text-center text-2xl font-bold text-[#1a1a3e] md:text-3xl">
+                                    เปรียบเทียบ <span className="text-[#5a5a82]">วิเคราะห์เบื้องต้น</span> กับ <span className="text-[#a67828]">วิเคราะห์ชื่อมงคลขั้นสูง</span>
+                                </h2>
+
+                                <div className="overflow-hidden rounded-2xl border border-[#ddddf0]">
+                                    <table className="w-full border-collapse text-sm md:text-base">
+                                        <thead className="hidden bg-[#1a1a3e] md:table-header-group">
+                                            <tr>
+                                                <th className="px-5 py-4 text-left font-semibold text-[#f8f8fc]">หัวข้อการวิเคราะห์</th>
+                                                <th className="px-5 py-4 text-center font-semibold text-[#d7d4e6]">วิเคราะห์เบื้องต้น</th>
+                                                <th className="px-5 py-4 text-center font-semibold text-[#e8c87e]">วิเคราะห์ขั้นสูง</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-[#eeeef6] px-4 py-4 md:table-row md:px-0 md:py-0">
+                                                <td className="text-[#5a5a82] md:px-5 md:py-4">ดูผลรวมเลขศาสตร์</td>
+                                                <td className="text-center py-4 px-4"><CheckCircle2 className="w-5 h-5 text-emerald-400 mx-auto" /></td>
+                                                <td className="text-center py-4 px-4"><CheckCircle2 className="w-5 h-5 text-emerald-400 mx-auto" /></td>
+                                            </tr>
+                                            <tr className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-[#eeeef6] bg-[#fafafd] px-4 py-4 md:table-row md:px-0 md:py-0">
+                                                <td className="text-[#5a5a82] md:px-5 md:py-4">ดูอักษรกาลกิณี</td>
+                                                <td className="text-center py-4 px-4"><CheckCircle2 className="w-5 h-5 text-emerald-400 mx-auto" /></td>
+                                                <td className="text-center py-4 px-4"><CheckCircle2 className="w-5 h-5 text-emerald-400 mx-auto" /></td>
+                                            </tr>
+                                            <tr className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-[#eeeef6] px-4 py-4 md:table-row md:px-0 md:py-0">
+                                                <td className="text-[#5a5a82] md:px-5 md:py-4">ใช้เวลาเกิดประกอบการกำหนดวันทางโหราศาสตร์</td>
+                                                <td className="text-center py-4 px-4"><XCircle className="w-5 h-5 text-red-400 mx-auto" /></td>
+                                                <td className="text-center text-sm font-semibold text-[#a67828] md:px-5 md:py-4">ใช้เวลาเกิดประกอบ</td>
+                                            </tr>
+                                            <tr className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-[#eeeef6] bg-[#fafafd] px-4 py-4 md:table-row md:px-0 md:py-0">
+                                                <td className="text-[#5a5a82] md:px-5 md:py-4">เจาะลึกเฉพาะด้าน (การเงิน/งาน/รัก)</td>
+                                                <td className="text-center py-4 px-4"><XCircle className="w-5 h-5 text-red-400 mx-auto" /></td>
+                                                <td className="text-center text-sm font-semibold text-[#a67828] md:px-5 md:py-4">เลือกได้ตามเป้าหมาย</td>
+                                            </tr>
+                                            <tr className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-[#eeeef6] px-4 py-4 md:table-row md:px-0 md:py-0">
+                                                <td className="text-[#5a5a82] md:px-5 md:py-4">แนะนำชื่อมงคลใหม่พร้อมความหมาย</td>
+                                                <td className="text-center py-4 px-4"><XCircle className="w-5 h-5 text-red-400 mx-auto" /></td>
+                                                <td className="text-center py-4 px-4"><CheckCircle2 className="w-5 h-5 text-emerald-400 mx-auto" /></td>
+                                            </tr>
+                                            <tr className="grid grid-cols-[1fr_auto_auto] items-center gap-3 bg-[#fafafd] px-4 py-4 md:table-row md:px-0 md:py-0">
+                                                <td className="text-[#5a5a82] md:px-5 md:py-4">คะแนนและเกรดรายชื่อ</td>
+                                                <td className="text-center py-4 px-4"><XCircle className="w-5 h-5 text-red-400 mx-auto" /></td>
+                                                <td className="text-center py-4 px-4"><CheckCircle2 className="w-5 h-5 text-emerald-400 mx-auto" /></td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            {/* Section D: Testimonial */}
+                            <div className="mx-auto max-w-6xl px-1 py-6 sm:px-4 md:py-10">
+                                <h2 className="mb-8 flex items-center justify-center gap-3 text-center text-2xl font-bold text-[#1a1a3e] md:text-3xl">
+                                    <MessageSquareQuote className="h-7 w-7 text-[#a67828]" />
+                                    รีวิวจากผู้ใช้จริง
+                                </h2>
+
+                                <div className="grid md:grid-cols-2 gap-6">
+                                    <figure className="rounded-2xl border border-[#ddddf0] bg-[#fefeff] p-6 shadow-sm">
+                                        <div className="flex items-center gap-1 mb-3">
+                                            {[1, 2, 3, 4, 5].map(i => <Star key={i} size={14} className="fill-[#c9933a] text-[#c9933a]" />)}
+                                        </div>
+                                        <blockquote className="mb-5 text-base leading-8 text-[#5a5a82]">
+                                            &quot;วิเคราะห์ละเอียดมาก เห็นภาพชัดว่าชื่อเดิมมีปัญหาตรงไหน ระบบแนะนำชื่อใหม่มาพร้อมคำอธิบายครบถ้วน ตัดสินใจเปลี่ยนชื่อได้ง่ายขึ้นเยอะเลยค่ะ&quot;
+                                        </blockquote>
+                                        <figcaption className="flex items-center gap-3">
+                                            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#eeebf8] text-sm font-bold text-[#1a1a3e]">ส</div>
+                                            <div>
+                                                <div className="text-sm font-semibold text-[#1a1a3e]">คุณสมใจ</div>
+                                                <div className="text-xs text-[#8e8eaa]">ใช้บริการ: วิเคราะห์ขั้นสูง</div>
+                                            </div>
+                                        </figcaption>
+                                    </figure>
+
+                                    <figure className="rounded-2xl border border-[#ddddf0] bg-[#fefeff] p-6 shadow-sm">
+                                        <div className="flex items-center gap-1 mb-3">
+                                            {[1, 2, 3, 4, 5].map(i => <Star key={i} size={14} className="fill-[#c9933a] text-[#c9933a]" />)}
+                                        </div>
+                                        <blockquote className="mb-5 text-base leading-8 text-[#5a5a82]">
+                                            &quot;ชอบที่เลือก Focus ได้ ผมเน้นเรื่องการงานเพราะอยากเลื่อนตำแหน่ง ระบบเลือกชื่อที่มีอักษรวรรคเดชนำมาให้หมดเลย สะดวกมากครับ&quot;
+                                        </blockquote>
+                                        <figcaption className="flex items-center gap-3">
+                                            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#eeebf8] text-sm font-bold text-[#1a1a3e]">ก</div>
+                                            <div>
+                                                <div className="text-sm font-semibold text-[#1a1a3e]">คุณกิตติ</div>
+                                                <div className="text-xs text-[#8e8eaa]">ใช้บริการ: วิเคราะห์ขั้นสูง</div>
+                                            </div>
+                                        </figcaption>
+                                    </figure>
+                                </div>
+
+                                <div className="mt-8 text-center">
+                                    <Link prefetch={false}
+                                        href="/reviews"
+                                        className="inline-flex items-center gap-2 text-sm font-semibold text-[#a67828] transition-colors hover:text-[#7d571f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2"
+                                    >
+                                        ดูรีวิวทั้งหมด
+                                        <ChevronRight size={16} />
+                                    </Link>
+                                </div>
+                            </div>
+
+                            {/* FAQ Section */}
+                            <div className="mx-auto max-w-4xl rounded-[1.5rem] border border-[#ddddf0] bg-[#f8f8fc] px-5 py-10 sm:px-8 md:rounded-[2rem] md:px-12 md:py-14">
+                                <h2 className="mb-8 text-center text-2xl font-bold text-[#1a1a3e] md:text-3xl">
+                                    คำถามที่พบบ่อย
+                                </h2>
+
+                                <div className="space-y-3">
+                                    <details className="group rounded-xl border border-[#ddddf0] bg-[#fefeff] px-5 py-4 open:shadow-sm">
+                                        <summary className="relative cursor-pointer list-none pr-8 text-base font-bold leading-7 text-[#1a1a3e] after:absolute after:right-0 after:top-1/2 after:-translate-y-1/2 after:text-xl after:text-[#a67828] after:content-['+'] group-open:after:content-['−'] marker:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 md:text-lg">
+                                            Q: การวิเคราะห์ชื่อมงคลขั้นสูงต่างจากการวิเคราะห์ทั่วไปอย่างไร?
+                                        </summary>
+                                        <p className="mt-4 border-t border-[#eeeef6] pt-4 text-base leading-8 text-[#5a5a82]">
+                                            A: {premiumCurationDescription} ผู้ใช้เลือกวันเกิด นามสกุล และเป้าหมายประกอบการคัดรายชื่อ เช่น <Link prefetch={false} href="/name-analysis" className="font-semibold text-[#a67828] underline underline-offset-4">การเงิน การงาน หรือความรัก</Link>
+                                        </p>
+                                    </details>
+
+                                    <details className="group rounded-xl border border-[#ddddf0] bg-[#fefeff] px-5 py-4 open:shadow-sm">
+                                        <summary className="relative cursor-pointer list-none pr-8 text-base font-bold leading-7 text-[#1a1a3e] after:absolute after:right-0 after:top-1/2 after:-translate-y-1/2 after:text-xl after:text-[#a67828] after:content-['+'] group-open:after:content-['−'] marker:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 md:text-lg">
+                                            Q: ทำไมต้องระบุเวลาเกิด?
+                                        </summary>
+                                        <p className="mt-4 border-t border-[#eeeef6] pt-4 text-base leading-8 text-[#5a5a82]">
+                                            A: ระบบใช้เวลาเกิดประกอบการกำหนดวันทางโหราศาสตร์ โดยมีเกณฑ์เปลี่ยนวันเวลา 06:00 น. และแยกพุธกลางวันกับกลางคืน หากไม่ทราบเวลาเกิดสามารถเลือก &quot;ไม่ทราบเวลา&quot; ได้
+                                        </p>
+                                    </details>
+
+                                    <details className="group rounded-xl border border-[#ddddf0] bg-[#fefeff] px-5 py-4 open:shadow-sm">
+                                        <summary className="relative cursor-pointer list-none pr-8 text-base font-bold leading-7 text-[#1a1a3e] after:absolute after:right-0 after:top-1/2 after:-translate-y-1/2 after:text-xl after:text-[#a67828] after:content-['+'] group-open:after:content-['−'] marker:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 md:text-lg">
+                                            Q: วิเคราะห์ชื่อมงคลขั้นสูงใช้กี่เครดิต?
+                                        </summary>
+                                        <p className="mt-4 border-t border-[#eeeef6] pt-4 text-base leading-8 text-[#5a5a82]">
+                                            A: การวิเคราะห์ชื่อมงคลขั้นสูงสำหรับสมาชิก VVIP และเมื่อกดวิเคราะห์ ระบบจะหัก <strong className="text-[#1a1a3e]">30 เครดิตต่อครั้ง</strong> โดยจะแสดงรายชื่อมงคล 20 ชื่อ พร้อมคำอธิบายละเอียดและคะแนน หากยังไม่เป็นสมาชิก สามารถไปที่หน้า <Link prefetch={false} href="/topup?plan=vvip" className="font-semibold text-[#a67828] underline underline-offset-4">สมัครสมาชิก VVIP</Link> ได้ทันที
+                                        </p>
+                                    </details>
+                                </div>
+                            </div>
+
+                            {/* CTA */}
+                            <div className="mx-auto max-w-3xl rounded-[1.5rem] border border-[#e8c87e] bg-[#fff9eb] p-7 text-center shadow-[0_8px_24px_rgba(201,147,58,0.10)] md:p-10">
+                                <h3 className="mb-3 text-2xl font-bold text-[#1a1a3e]">
+                                    พร้อมค้นหาชื่อมงคลที่ใช่สำหรับคุณ?
+                                </h3>
+                                <p className="mx-auto mb-6 max-w-2xl text-base leading-8 text-[#5a5a82]">
+                                    เริ่มต้นวิเคราะห์ชื่อมงคลขั้นสูงด้วยศาสตร์ทักษาปกรณ์และเลขศาสตร์ชั้นสูง
+                                </p>
+                                <button
+                                    type="button"
+                                    onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                                    className="inline-flex items-center gap-2 rounded-xl bg-[#c9933a] px-8 py-4 font-bold text-[#17130c] shadow-[0_6px_18px_rgba(201,147,58,0.18)] transition-[background-color,transform] hover:-translate-y-0.5 hover:bg-[#d4a54e] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#a67828] focus-visible:ring-offset-2 motion-reduce:transform-none"
+                                >
+                                    <Sparkles size={20} />
+                                    เริ่มวิเคราะห์เลย
+                                </button>
+                            </div>
+
+                        </section>
+                    )}
+                    {/* ==================== END SEO CONTENT SECTION ==================== */}
+
+                </div>
             </main>
         </SoftYellowGlowBackground>
     );

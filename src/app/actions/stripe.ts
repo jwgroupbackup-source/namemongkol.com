@@ -3,7 +3,7 @@
 import Stripe from 'stripe';
 import { createClient } from '@/utils/supabaseServer';
 import { commerceContextSchema, safeReturnPath, type CommerceContext } from '@/lib/commerce';
-import { createTopupOrder } from '@/lib/commerceServer';
+import { createTopupOrder, getLegacyServerPackage } from '@/lib/commerceServer';
 import { fulfillStripeSession } from '@/lib/stripeFulfillment';
 import { siteUrl } from '@/lib/seo';
 
@@ -12,10 +12,14 @@ function stripeClient() {
     return new Stripe(process.env.STRIPE_SECRET_KEY);
 }
 
-export async function createPromptPayCheckoutSession(packageId: string, context: CommerceContext = {}, returnTo?: string) {
+export async function createPromptPayCheckoutSession(packageOrPrice: string | number, contextOrCredits: CommerceContext | number = {}, returnToOrName?: string) {
     const client = await createClient();
     const { data: { user } } = await client.auth.getUser();
     if (!user || user.is_anonymous) throw new Error('กรุณาเข้าสู่ระบบก่อนเติมเครดิต');
+    const legacy = typeof packageOrPrice === 'number';
+    const packageId = legacy ? (await getLegacyServerPackage(packageOrPrice, typeof contextOrCredits === 'number' ? contextOrCredits : 0)).id : packageOrPrice;
+    const context = commerceContextSchema.parse(typeof contextOrCredits === 'number' ? {} : contextOrCredits);
+    const returnTo = legacy ? '/topup' : returnToOrName;
     const order = await createTopupOrder(user.id, packageId, 'stripe', commerceContextSchema.parse(context));
     const base = (process.env.NEXT_PUBLIC_BASE_URL || siteUrl).replace(/\/$/, '');
     const params = new URLSearchParams({ returnTo: safeReturnPath(returnTo) });

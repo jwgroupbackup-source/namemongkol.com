@@ -16,6 +16,15 @@ export async function getServerPackage(packageId: string) {
     return parsed.data;
 }
 
+// The restored checkout sends price/credits. Match them to an existing server
+// package; never use browser values as the amount or credit grant.
+export async function getLegacyServerPackage(price: number, credits: number) {
+    if (!Number.isFinite(price) || price <= 0 || !Number.isSafeInteger(credits) || credits <= 0) throw new Error('ไม่พบแพ็กเกจที่เลือก');
+    const { data, error } = await commerceService().from('pricing_tiers').select('id').eq('price', price).eq('credits', credits).maybeSingle();
+    if (error || !data) throw new Error('ไม่พบแพ็กเกจที่เลือก');
+    return getServerPackage(data.id);
+}
+
 export async function completeVerifiedTopup(input: {
     userId: string; orderId: string; reference: string; amountSatang: number;
     gateway: 'stripe' | 'slip2go'; isTest?: boolean;

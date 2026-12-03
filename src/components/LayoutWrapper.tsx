@@ -68,7 +68,7 @@ export const LayoutWrapper = ({ children }: { children: React.ReactNode }) => {
             {(isDesktop || isSidebarOpen || pathname !== '/') ? (
                 <Sidebar isOpen={isSidebarOpen} onClose={() => setIsSidebarOpen(false)} />
             ) : null}
-            <div className="relative z-10 flex-1 min-w-0 lg:pl-[360px] bg-transparent">
+            <div className="relative z-10 flex-1 min-w-0 lg:pl-[360px] transition-all duration-300 bg-transparent">
                 <MobileHeader onMenuClick={() => setIsSidebarOpen(!isSidebarOpen)} user={user} />
                 {isDesktop ? <TopNav /> : null}
                 <MobileSecondaryNav />

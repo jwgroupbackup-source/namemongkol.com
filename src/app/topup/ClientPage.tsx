@@ -1,102 +1,315 @@
 'use client';
+/* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { Package, Bitcoin, Zap, ShieldCheck, CheckCircle2, Upload } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Loader2, ShieldCheck, Sparkles } from 'lucide-react';
 import { createPromptPayCheckoutSession, verifyPromptPayTransaction } from '@/app/actions/stripe';
-import { namingIntentSchema, pricingTierSchema, premiumRuns, safeReturnPath, type PricingTier } from '@/lib/commerce';
-import { getGrowthContext, trackEvent } from '@/lib/analytics';
-import { supabase } from '@/utils/supabase';
 import ManualPaymentModal from '@/components/ManualPaymentModal';
+import { trackEvent } from '@/lib/analytics';
 
-type Order = { id: string; expires_at: string; price: number; credits: number; name: string; packageId: string };
 
-export default function TopUpPage({ gateway, promptpayNumber }: { gateway: string; promptpayNumber?: string }) {
-    const params = useSearchParams(), router = useRouter();
-    const intent = namingIntentSchema.safeParse(params.get('intent'));
-    const segment = intent.success ? intent.data : undefined;
-    const returnTo = safeReturnPath(params.get('returnTo'));
-    const [tiers, setTiers] = useState<PricingTier[]>([]), [busy, setBusy] = useState(false), [error, setError] = useState('');
-    const [order, setOrder] = useState<Order | null>(null), [receipt, setReceipt] = useState<number | null>(null);
-    const [loadingTiers, setLoadingTiers] = useState(true);
-    const inFlight = useRef(false), verified = useRef<string | null>(null);
-    const sessionId = params.get('session_id');
+interface PricingTier {
+    id: string;
+    credits: number;
+    price: number;
+    name: string;
+    description: string;
+    popular?: boolean;
+    color: string;
+}
 
-    const loadTiers = useCallback(async () => {
-        setLoadingTiers(true); setError('');
-        try {
-            const response = await fetch('/api/pricing');
-            const payload = await response.json();
-            const parsed = pricingTierSchema.array().safeParse(payload.tiers);
-            if (!response.ok || !payload.success || !parsed.success || parsed.data.length === 0) throw new Error('ยังโหลดแพ็กเกจไม่ได้ กรุณาลองใหม่');
-            setTiers(parsed.data);
-        } catch (reason) { setError(reason instanceof Error ? reason.message : 'ไม่สามารถโหลดแพ็กเกจได้'); }
-        finally { setLoadingTiers(false); }
-    }, []);
-    useEffect(() => { void loadTiers(); }, [loadTiers]);
-    useEffect(() => { void trackEvent('funnel.topup.offer_view', { metadata: { ...(segment ? { segment } : {}) } }); }, [segment]);
-
-    const verify = useCallback(async () => {
-        if (!sessionId || inFlight.current) return;
-        inFlight.current = true; setBusy(true); setError('');
-        try {
-            const result = await verifyPromptPayTransaction(sessionId);
-            if (!result.success || typeof result.credits !== 'number') throw new Error(result.message ?? 'ยังยืนยันเครดิตไม่ได้');
-            setReceipt(result.credits); window.dispatchEvent(new Event('force_credits_update'));
-        } catch (reason) { setError(reason instanceof Error ? reason.message : 'ไม่สามารถตรวจสอบรายการได้'); }
-        finally { inFlight.current = false; setBusy(false); }
-    }, [sessionId]);
-    useEffect(() => {
-        if (gateway === 'stripe' && params.get('payment_status') === 'success' && sessionId && verified.current !== sessionId) { verified.current = sessionId; void verify(); }
-    }, [gateway, params, sessionId, verify]);
-
-    async function selectTier(tier: PricingTier) {
-        if (inFlight.current) return;
-        inFlight.current = true; setBusy(true); setError('');
-        try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user || user.is_anonymous) {
-                const query = new URLSearchParams({ packageId: tier.id, returnTo });
-                if (segment) query.set('intent', segment);
-                router.push(`/login?redirect=${encodeURIComponent(`/topup?${query}`)}`); return;
-            }
-            const context = { ...getGrowthContext(), ...(segment ? { segment } : {}) };
-            void trackEvent('funnel.payment.begin_checkout', { metadata: { ...context, package_id: tier.id } });
-            if (gateway === 'stripe') {
-                const result = await createPromptPayCheckoutSession(tier.id, context, returnTo);
-                window.location.assign(result.url);
-            } else {
-                const response = await fetch('/api/topup/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ packageId: tier.id, context }) });
-                const payload = await response.json();
-                if (!response.ok || !payload.success) throw new Error(payload.error ?? 'ไม่สามารถเตรียมรายการได้');
-                setOrder(payload.order);
-            }
-        } catch (reason) { setError(reason instanceof Error ? reason.message : 'ไม่สามารถเตรียมรายการได้'); }
-        finally { inFlight.current = false; setBusy(false); }
+const fetchTiers = async () => {
+    try {
+        const res = await fetch('/api/pricing');
+        const data = await res.json();
+        if (data.success) {
+            return data.tiers;
+        }
+        return [];
+    } catch (error) {
+        console.error('Failed to fetch tiers', error);
+        return [];
     }
+};
 
-    const premiumTiers = tiers.filter(tier => tier.id !== 'tier_starter').sort((a, b) => a.price - b.price);
-    const starter = tiers.find(tier => tier.id === 'tier_starter');
-    return <div className="site-grid-surface min-h-screen text-[#172033]">
-        <main className="mx-auto max-w-5xl px-4 pb-28 pt-8 sm:px-6 md:pt-32">
-            <Link href={returnTo} className="mb-7 inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-slate-600"><ArrowLeft size={17} aria-hidden="true" />{returnTo.startsWith('/nicknames') ? 'กลับไปเลือกชื่อเล่น' : 'กลับไปใช้บริการ'}</Link>
-            {receipt !== null ? <section aria-live="polite" className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 sm:p-10"><CheckCircle2 size={36} className="mb-4 text-emerald-700" aria-hidden="true" /><h1 className="text-3xl font-bold text-emerald-950">เติมเครดิตสำเร็จ</h1><p className="mt-4 text-lg leading-8 text-emerald-900">รายการนี้ได้รับ {receipt.toLocaleString()} เครดิตและสิทธิ์ตามแพ็กเกจแล้ว กลับไปดูผลเดิมแล้วกดยืนยันก่อนใช้เครดิต</p><Link href={returnTo} className="mt-6 inline-flex min-h-12 items-center gap-2 rounded-xl bg-[#172033] px-6 py-3 font-bold text-amber-200">กลับไปเปิดชุดชื่อของฉัน<ArrowRight size={18} aria-hidden="true" /></Link></section> : <>
-                <header className="max-w-3xl"><p className="mb-3 flex items-center gap-2 text-sm font-semibold text-[#856125]"><Sparkles size={18} aria-hidden="true" />เลือกแพ็กเกจที่เหมาะกับคุณ</p><h1 className="text-3xl font-extrabold leading-tight sm:text-4xl">{segment === 'baby' ? 'ให้ชื่อแรกของลูก เป็นชื่อที่คุณมั่นใจ' : segment === 'rename' ? 'เลือกชื่อใหม่ พร้อมเหตุผลประกอบการตัดสินใจ' : 'เติมเครดิต เพื่อคัดชื่อที่เข้ากับคุณ'}</h1><p className="mt-5 max-w-[65ch] text-base leading-7 text-slate-600">แพ็ก 249 และ 599 บาทเปิดบริการคัดชื่อเฉพาะนามสกุล ใช้ครั้งละ 30 เครดิต พร้อมบริการค้นชื่อ Pro และเปรียบเทียบชื่อ</p></header>
-                <div aria-live="polite" className="mt-6">{error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-base leading-7 text-red-800"><p>{error}</p><button onClick={() => void (sessionId ? verify() : loadTiers())} disabled={busy} className="mt-2 min-h-11 font-semibold underline underline-offset-4">ลองตรวจสอบอีกครั้ง</button></div>}{busy && <p className="flex items-center gap-2 text-sm text-slate-600"><Loader2 size={16} className="animate-spin" aria-hidden="true" />กำลังตรวจสอบรายการ…</p>}</div>
-                {loadingTiers ? <div role="status" className="mt-8 min-h-64 animate-pulse rounded-2xl bg-slate-100 p-8 text-slate-600">กำลังโหลดแพ็กเกจ…</div> : <div className="mt-8 grid gap-5 md:grid-cols-2">{premiumTiers.map(tier => <section key={tier.id} className={`flex flex-col rounded-2xl border bg-[#131e33] p-6 text-slate-100 sm:p-8 ${tier.id === 'tier_pro' ? 'border-amber-400 shadow-lg shadow-amber-900/5' : 'border-slate-700'}`}>
-                    <div className="mb-6 flex min-h-7 items-center justify-between gap-3"><h2 className="text-xl font-bold">{tier.id === 'tier_pro' ? 'คัดชื่อให้มั่นใจ' : 'คัดชื่อได้มากขึ้น'}</h2>{tier.id === 'tier_pro' && <span className="rounded-full bg-amber-200 px-3 py-1 text-sm font-bold text-[#172033]">แพ็กแนะนำ</span>}</div>
-                    <p className="text-4xl font-extrabold tracking-tight">{tier.price.toLocaleString()} <span className="text-base font-normal text-slate-300">บาท</span></p><p className="mt-2 text-lg font-semibold text-amber-200">{tier.credits.toLocaleString()} เครดิต · ชำระครั้งเดียว</p>
-                    <ul className="my-6 space-y-4 border-y border-slate-700 py-6 text-base leading-7">{[`เปิดบริการคัดชื่อเฉพาะนามสกุล`, `คัดชื่อได้สูงสุด ${premiumRuns(tier.credits)} ครั้ง หากใช้กับบริการนี้ทั้งหมด`, 'สูงสุด 20 ชื่อต่อชุด พร้อมคะแนนและเหตุผล', `เก็บประวัติ ${tier.id === 'tier_whale' ? '90' : '30'} วัน`, 'ใช้เครดิตร่วมกับค้นชื่อ Pro และบริการอื่นได้'].map(benefit => <li key={benefit} className="flex gap-3"><Check size={18} className="mt-1 shrink-0 text-amber-200" aria-hidden="true" /><span>{benefit}</span></li>)}</ul>
-                    <button onClick={() => void selectTier(tier)} disabled={busy || (gateway !== 'stripe' && !promptpayNumber)} className={`mt-auto inline-flex min-h-12 items-center justify-center gap-2 rounded-xl px-5 py-3 text-base font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-100 disabled:opacity-50 ${tier.id === 'tier_pro' ? 'bg-[#c9933a] text-[#211506] hover:bg-[#d4a54e]' : 'border border-slate-500 bg-slate-800 text-slate-100 hover:bg-slate-700'}`}>เลือกแพ็ก {tier.price.toLocaleString()} บาท<ArrowRight size={18} aria-hidden="true" /></button>
-                </section>)}</div>}
-                {gateway !== 'stripe' && !promptpayNumber && <p role="alert" className="mt-5 rounded-xl bg-amber-50 p-4 text-amber-900">ระบบรับชำระยังไม่พร้อม กรุณาลองใหม่ภายหลัง</p>}
-                <p className="mt-5 text-sm leading-6 text-slate-600">เครดิตคัดชื่อคิดครั้งละ 30 เครดิต จำนวนครั้งข้างต้นลดลงเมื่อใช้เครดิตกับบริการอื่น เครดิตที่ซื้อไม่มีวันหมดอายุ และระบบขอยืนยันก่อนหักทุกครั้ง</p>
-                <div className="mt-8 grid gap-5 border-y border-slate-200 py-6 sm:grid-cols-3">{[['ค้นชื่อ Pro', '15 เครดิต / สูงสุด 20 ชื่อ'], ['เปรียบเทียบ 4–5 ชื่อ', '10 เครดิต / ชุด'], ['รายงานสรุป PDF/CSV', '5 เครดิต / ชุด เพิ่มจากค่าเปรียบเทียบ']].map(([title, detail]) => <div key={title}><h3 className="font-semibold">{title}</h3><p className="mt-2 text-sm leading-6 text-slate-600">{detail}</p></div>)}</div>
-                {starter && <details className="mt-7 border-b border-slate-200 pb-6"><summary className="min-h-11 cursor-pointer py-3 text-base font-semibold text-slate-700">ต้องการเติมสำหรับบริการเดิม? {starter.price} บาท / {starter.credits} เครดิต</summary><p className="mt-2 text-sm leading-6 text-slate-600">ใช้กับค้นชื่อ Pro เปรียบเทียบชื่อ และบริการที่รองรับ โดยแพ็กนี้ยังไม่เปิดสิทธิ์คัดชื่อเฉพาะนามสกุล สมาชิกที่มีสิทธิ์ Pro หรือ VVIP อยู่แล้วคงสิทธิ์เดิม</p><button onClick={() => void selectTier(starter)} disabled={busy || (gateway !== 'stripe' && !promptpayNumber)} className="mt-4 min-h-12 rounded-xl border border-slate-300 bg-white px-5 py-3 font-semibold disabled:opacity-50">เติม {starter.price} บาท</button></details>}
-                <p className="mt-7 flex items-start gap-2 text-sm leading-6 text-slate-600"><ShieldCheck size={19} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />ชำระผ่าน PromptPay ระบบตรวจสอบยอดและบัญชีผู้รับก่อนเพิ่มเครดิต หากการเชื่อมต่อขาด ให้ตรวจสอบรายการเดิมได้โดยไม่ต้องโอนซ้ำ</p>
-            </>}
-            {order && <ManualPaymentModal price={order.price} credits={order.credits} tierId={order.packageId} tierName={order.name} orderId={order.id} expiresAt={order.expires_at} promptpayNumber={promptpayNumber} onClose={() => setOrder(null)} onSuccess={() => { setReceipt(order.credits); setOrder(null); }} />}
-        </main>
-    </div>;
+interface TopUpPageProps {
+    gateway: string;
+    promptpayNumber?: string;
+}
+
+export default function TopUpPage({ gateway, promptpayNumber }: TopUpPageProps) {
+    const searchParams = useSearchParams();
+    const nicknameReturn = searchParams.get('returnTo');
+    const safeNicknameReturn = nicknameReturn && (nicknameReturn === '/nicknames' || nicknameReturn.startsWith('/nicknames?')) ? nicknameReturn : null;
+    const router = useRouter();
+    const [isLoading, setIsLoading] = useState(false);
+    const [tiers, setTiers] = useState<PricingTier[]>([]);
+
+    // State for Modal Logic
+    const [selectedTier, setSelectedTier] = useState<PricingTier | null>(null);
+    const [paymentMode] = useState<'stripe' | 'slip2go'>(gateway === 'slip2go' ? 'slip2go' : 'stripe');
+
+    useEffect(() => {
+        // Only run Stripe verification if we are in Stripe mode
+        if (gateway === 'stripe') {
+            const verifyPayment = async () => {
+                const status = searchParams.get('payment_status');
+                const sessionId = searchParams.get('session_id');
+                // -expect-error Temporary type mismatch with external/runtime data.
+            const Swal = (await import('sweetalert2')).default;
+
+                if (status === 'success' && sessionId) {
+                    // Remove params immediately to prevent double-firing (though idempotency handles it)
+                    // router.replace('/topup');
+                    // Better to wait for verification so we can show result.
+
+                    Swal.fire({
+                        title: 'กำลังตรวจสอบการชำระเงิน...',
+                        text: 'กรุณารอสักครู่ ระบบกำลังยืนยันยอดเงินและเติมเครดิต',
+                        allowOutsideClick: false,
+                        didOpen: () => {
+                            Swal.showLoading();
+                        }
+                    });
+
+                    try {
+                        const result = await verifyPromptPayTransaction(sessionId);
+
+                        if (result.success) {
+                            void trackEvent('funnel.payment.success', {
+                                metadata: { credits: result.credits, gateway: 'stripe' },
+                            });
+                            Swal.fire({
+                                title: 'เติมเครดิตสำเร็จ!',
+                                text: `คุณได้รับ ${result.credits} เครดิตเรียบร้อยแล้ว`,
+                                icon: 'success',
+                                confirmButtonText: 'ตกลง',
+                                confirmButtonColor: '#10b981',
+                            }).then(() => {
+                                router.replace('/topup');
+                                window.dispatchEvent(new Event('force_credits_update'));
+                            });
+                        } else {
+                            Swal.fire({
+                                title: 'เกิดข้อผิดพลาด',
+                                text: result.message || 'ไม่สามารถยืนยันการชำระเงินได้',
+                                icon: 'error',
+                                confirmButtonText: 'ติดต่อเจ้าหน้าที่',
+                            });
+                        }
+                    } catch (error: any) {
+                        Swal.fire({
+                            title: 'เกิดข้อผิดพลาด',
+                            text: error.message,
+                            icon: 'error',
+                        });
+                    }
+                } else if (status === 'cancelled') {
+                    Swal.fire({
+                        title: 'ยกเลิกการชำระเงิน',
+                        text: 'คุณได้ยกเลิกการชำระเงิน',
+                        icon: 'info',
+                        confirmButtonText: 'ตกลง',
+                    }).then(() => {
+                        router.replace('/topup');
+                    });
+                }
+            };
+
+            verifyPayment();
+        }
+    }, [searchParams, router, gateway]);
+
+    useEffect(() => {
+        const loadTiers = async () => {
+            const data = await fetchTiers();
+            setTiers(data);
+        };
+        loadTiers();
+    }, []);
+
+    useEffect(() => {
+        if (tiers.length === 0) return;
+
+        const plan = searchParams.get('plan')?.toLowerCase();
+        const priceParam = searchParams.get('price');
+        let preferredTier: PricingTier | undefined;
+
+        if (plan === 'vvip') {
+            preferredTier = tiers.find((tier) =>
+                tier.price === 599 ||
+                tier.id.toLowerCase().includes('vvip') ||
+                tier.name.toLowerCase().includes('vvip') ||
+                tier.name.toLowerCase().includes('fortune') ||
+                tier.name.toLowerCase().includes('whale')
+            );
+        } else if (priceParam) {
+            const price = Number(priceParam);
+            if (!Number.isNaN(price)) {
+                preferredTier = tiers.find((tier) => tier.price === price);
+            }
+        }
+
+        if (preferredTier) {
+            setSelectedTier(preferredTier);
+        }
+    }, [tiers, searchParams]);
+
+    const handleSelectTier = async (tier: PricingTier) => {
+        if (paymentMode === 'slip2go') {
+            setSelectedTier(tier);
+            return;
+        }
+
+        setIsLoading(true);
+        try {
+            const result = await createPromptPayCheckoutSession(tier.price, tier.credits, tier.name);
+            if (result && result.url) {
+                window.location.assign(result.url);
+            }
+        } catch (error: any) {
+            console.error('Checkout error:', error);
+            // -expect-error Temporary type mismatch with external/runtime data.
+            const Swal = (await import('sweetalert2')).default;
+            Swal.fire({
+                title: 'เกิดข้อผิดพลาด',
+                text: error.message || 'ไม่สามารถสร้างรายการชำระเงินได้',
+                icon: 'error',
+                confirmButtonText: 'ตกลง',
+                confirmButtonColor: '#ef4444',
+            });
+            setIsLoading(false);
+        }
+    };
+
+    return (
+        <div className="site-grid-surface min-h-screen text-[#5a5a82] font-sans selection:bg-amber-500/30">
+            <main className="w-full max-w-[1400px] mx-auto min-h-screen relative overflow-hidden px-3 sm:px-4 pt-16 md:pt-32 pb-32 md:pb-28">
+                {/* Background Decor */}
+                <div className="fixed top-0 left-0 w-full h-full overflow-hidden pointer-events-none z-0">
+                    <div className="absolute top-[20%] right-[-10%] w-[600px] h-[600px] rounded-full bg-emerald-500/5 blur-[120px]" />
+                    <div className="absolute bottom-[-10%] left-[20%] w-[500px] h-[500px] rounded-full bg-blue-500/5 blur-[100px]" />
+                </div>
+
+                <div className="relative z-10 max-w-5xl space-y-5 md:space-y-12 pt-0 md:pt-8">
+                    {safeNicknameReturn && (
+                        <Link prefetch={false} href={safeNicknameReturn} className="inline-flex min-h-11 items-center rounded-lg border border-slate-200 bg-slate-50 px-4 text-sm font-bold text-slate-700">
+                            กลับไปเลือกชื่อเล่นมงคล
+                        </Link>
+                    )}
+                    {/* Header */}
+                    <div className="text-center space-y-2 md:space-y-4">
+                        <div className="inline-flex items-center gap-2 px-3 py-1.5 md:px-4 md:py-2 rounded-full border border-[#1e293b] bg-[#0f172a] text-emerald-400 text-xs md:text-sm font-medium shadow-sm">
+                            <Zap size={14} className="md:w-4 md:h-4" />
+                            <span>Top Up Credits</span>
+                        </div>
+                        <h1 className="text-[2rem] md:text-5xl font-black tracking-tight leading-tight text-[#1a1a3e] drop-shadow-sm">
+                            เติมเครดิตเพื่อใช้งาน
+                        </h1>
+                        <p className="text-[#5a5a82] text-sm md:text-lg max-w-2xl mx-auto px-1 sm:px-4 leading-relaxed">
+                            เลือกแพ็กเกจเครดิตที่คุ้มค่าสำหรับคุณ เพื่อใช้งานบริการวิเคราะห์ชื่อมงคลขั้นสูงและบริการอื่นๆ
+                        </p>
+                    </div>
+
+                    {/* Pricing Cards */}
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4 md:gap-8 pb-20 md:pb-0">
+                        {tiers.length === 0 ? (
+                            <div className="col-span-3 text-center py-10 text-slate-600">Loading packages...</div>
+                        ) : tiers.map((tier) => (
+                            <div
+                                key={tier.id}
+                                className={`relative group p-4 sm:p-6 md:p-10 rounded-2xl md:rounded-[2rem] border transition-all duration-500 md:hover:-translate-y-2 flex flex-col shadow-xl ${tier.popular
+                                    ? 'bg-[#0f172a] border-amber-500/50 shadow-[0_15px_40px_-10px_rgba(251,191,36,0.25)] scale-100 md:scale-105 z-10'
+                                    : 'bg-[#0f172a] border-[#1e293b] hover:border-amber-500/30 hover:shadow-[0_15px_40px_-10px_rgba(251,191,36,0.15)]'
+                                    }`}
+                            >
+                                {tier.popular && (
+                                    <div className="absolute -top-3 md:-top-4 left-1/2 -translate-x-1/2 px-3 md:px-4 py-1 bg-amber-500 rounded-full text-[#140f0a] text-[10px] md:text-xs font-black tracking-wider uppercase shadow-lg shadow-amber-500/20 flex items-center gap-1.5">
+                                        <Package size={10} className="md:w-3 md:h-3" /> BEST SELLER
+                                    </div>
+                                )}
+
+                                <div className={`w-10 h-10 md:w-14 md:h-14 rounded-xl md:rounded-2xl bg-gradient-to-br ${tier.color} flex items-center justify-center text-white mb-2 md:mb-6 shadow-lg`}>
+                                    <Bitcoin size={20} className="md:w-7 md:h-7" />
+                                </div>
+
+                                <div className="mb-2">
+                                    <h3 className="text-lg md:text-xl font-bold text-white">{tier.name}</h3>
+                                    <p className="text-slate-300 text-xs md:text-sm">{tier.description}</p>
+                                </div>
+
+                                <div className="mt-2 md:mt-4 mb-3 md:mb-8">
+                                    <span className="text-3xl md:text-5xl font-black text-white tracking-tighter">{tier.price}</span>
+                                    <span className="text-slate-400 ml-2 text-sm md:text-lg">baht</span>
+                                </div>
+
+                                <div className="flex items-center gap-2 md:gap-3 mb-4 md:mb-8 text-slate-300 font-medium bg-white/5 px-3 sm:px-4 py-3 rounded-xl border border-white/5">
+                                    <Zap size={16} className="md:w-5 md:h-5 text-amber-400" />
+                                    <span className="text-lg md:text-xl font-bold text-white">{tier.credits}</span> Credits
+                                </div>
+
+                                <div className="mt-auto">
+                                    {paymentMode === 'stripe' ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSelectTier(tier)}
+                                            disabled={isLoading}
+                                            className={`w-full min-h-12 py-3 md:py-4 rounded-xl font-bold transition-all active:scale-95 flex items-center justify-center gap-2 text-sm md:text-base ${isLoading
+                                                ? 'bg-[#1e293b]/50 text-slate-500 cursor-not-allowed border border-[#1e293b]'
+                                                : tier.popular
+                                                    ? 'bg-amber-500 hover:bg-amber-400 text-[#140f0a] shadow-[0_0_20px_rgba(245,158,11,0.2)]'
+                                                    : 'bg-[#1e293b] text-white hover:bg-[#1e293b]/80 border border-[#1e293b]'
+                                                }`}
+                                        >
+                                            {isLoading ? 'กำลังดำเนินการ...' : 'ซื้อแพ็กเกจ (PromptPay)'}
+                                        </button>
+                                    ) : (
+                                        <button
+                                            onClick={() => handleSelectTier(tier)}
+                                            className={`w-full min-h-12 py-3 md:py-4 rounded-xl font-bold transition-all active:scale-95 flex items-center justify-center gap-2 text-sm md:text-base ${tier.popular
+                                                ? 'bg-amber-500 hover:bg-amber-400 text-[#140f0a] shadow-[0_0_20px_rgba(245,158,11,0.2)]'
+                                                : 'bg-[#1e293b] text-white hover:bg-[#1e293b]/80 border border-[#1e293b]'
+                                                }`}
+                                        >
+                                            <Upload size={18} /> แจ้งสลิปโอนเงิน
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                        ))}
+                    </div>
+
+                    {/* Manual Payment Modal */}
+                    {selectedTier && paymentMode === 'slip2go' && (
+                        <ManualPaymentModal
+                            price={selectedTier.price}
+                            credits={selectedTier.credits}
+                            tierId={selectedTier.id}
+                            tierName={selectedTier.name}
+                            promptpayNumber={promptpayNumber}
+                            onClose={() => setSelectedTier(null)}
+                        />
+                    )}
+
+                    {/* Trust Badges */}
+                    <div className="flex flex-wrap justify-center gap-4 md:gap-16 pt-5 md:pt-8 border-t border-slate-200 opacity-80">
+                        <div className="flex items-center gap-2 md:gap-3 text-[#5a5a82]">
+                            <ShieldCheck className="w-5 h-5 md:w-6 md:h-6 text-emerald-500" />
+                            <span className="text-sm font-medium">Secure Payment</span>
+                        </div>
+                        <div className="flex items-center gap-2 md:gap-3 text-[#5a5a82]">
+                            <CheckCircle2 className="w-5 h-5 md:w-6 md:h-6 text-blue-500" />
+                            <span className="text-sm font-medium">Instant Credit</span>
+                        </div>
+                        <div className="flex items-center gap-3 text-[#5a5a82]">
+                            <Package className="w-6 h-6 text-amber-500" />
+                            <span className="text-sm font-medium">No Expiry (Purchased)</span>
+                        </div>
+                    </div>
+                </div>
+            </main>
+        </div>
+    );
 }

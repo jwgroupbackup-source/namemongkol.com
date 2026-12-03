@@ -10,7 +10,6 @@
  */
 
 import { supabase } from '@/utils/supabase';
-import type { CommerceContext } from './commerce';
 
 const CLICK_SAMPLE_RATE = 0.15;
 const DEDUPE_WINDOW_MS = 2000;
@@ -41,8 +40,6 @@ let _flushTimer: ReturnType<typeof setTimeout> | null = null;
 let _lifecycleListenersAttached = false;
 let _cachedUserId: string | null = null;
 let _userLookupStarted = false;
-let _userLookupPromise: Promise<string | null> | null = null;
-let _authListenerAttached = false;
 
 interface AnalyticsEventPayload {
     event_name: 'click';
@@ -59,15 +56,14 @@ function getSessionId(): string {
 
     // Try to reuse from sessionStorage (persists across pages in same tab)
     if (typeof window !== 'undefined') {
-        let stored: string | null = null;
-        try { stored = sessionStorage.getItem('nm_sid'); } catch { /* Private browsing */ }
+        const stored = sessionStorage.getItem('nm_sid');
         if (stored) {
             _sessionId = stored;
             return stored;
         }
         // Generate a simple random ID
         const id = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-        try { sessionStorage.setItem('nm_sid', id); } catch { /* Keep the in-memory ID */ }
+        sessionStorage.setItem('nm_sid', id);
         _sessionId = id;
         return id;
     }
@@ -75,31 +71,17 @@ function getSessionId(): string {
 }
 
 async function getUserId(): Promise<string | null> {
-    if (_userLookupPromise) return _userLookupPromise;
     if (_userLookupStarted) return _cachedUserId;
     _userLookupStarted = true;
-    _userLookupPromise = supabase.auth.getSession().then(({ data: { session } }) => {
-        _cachedUserId = session?.user?.id ?? null;
-        return _cachedUserId;
-    }).catch(() => null).finally(() => { _userLookupPromise = null; });
-    return _userLookupPromise;
-}
 
-export function getGrowthContext(): CommerceContext {
-    if (typeof window === 'undefined') return {};
     try {
-        const saved = sessionStorage.getItem('nm_growth_context:v1');
-        if (saved) return { ...JSON.parse(saved), session_id: getSessionId() };
-        const referrer = document.referrer;
-        const params = new URLSearchParams(window.location.search);
-        const traffic_source = /google\./i.test(referrer) ? 'google_organic'
-            : /bing\.|yahoo\.|duckduckgo\./i.test(referrer) ? 'other_organic'
-            : params.has('utm_source') ? 'campaign'
-            : !referrer ? 'direct' : new URL(referrer).origin === window.location.origin ? 'internal' : 'other';
-        const context: CommerceContext = { entry_path: window.location.pathname, traffic_source };
-        sessionStorage.setItem('nm_growth_context:v1', JSON.stringify(context));
-        return { ...context, session_id: getSessionId() };
-    } catch { return { session_id: getSessionId(), traffic_source: 'other' }; }
+        const { data: { session } } = await supabase.auth.getSession();
+        _cachedUserId = session?.user?.id ?? null;
+    } catch {
+        _cachedUserId = null;
+    }
+
+    return _cachedUserId;
 }
 
 function postAnalyticsBatch(batch: AnalyticsEventPayload[]): void {
@@ -172,13 +154,6 @@ function scheduleFlush(delay = BATCH_FLUSH_MS): void {
 function ensureLifecycleFlush(): void {
     if (typeof window === 'undefined' || _lifecycleListenersAttached) return;
     _lifecycleListenersAttached = true;
-    if (!_authListenerAttached) {
-        _authListenerAttached = true;
-        supabase.auth.onAuthStateChange((_event, session) => {
-            _cachedUserId = session?.user?.id ?? null;
-            _userLookupStarted = true;
-        });
-    }
 
     window.addEventListener('pagehide', flushEventsBestEffort);
     document.addEventListener('visibilitychange', () => {
@@ -235,7 +210,7 @@ export async function trackEvent(
             user_id: _cachedUserId,
             session_id: getSessionId(),
             referrer: referrer.slice(0, 500),
-            metadata: { ...getGrowthContext(), ...options.metadata },
+            metadata: options.metadata ?? {},
         } satisfies AnalyticsEventPayload;
 
         ensureLifecycleFlush();

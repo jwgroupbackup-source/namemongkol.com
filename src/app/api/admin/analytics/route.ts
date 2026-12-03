@@ -3,7 +3,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
-import { reportService } from '@/lib/comparisonReportServer';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,14 +53,6 @@ export async function GET(request: NextRequest) {
         const type = searchParams.get('type') ?? 'summary';
         const days = Math.min(Number(searchParams.get('days') ?? 7), 365);
         const dateFrom = new Date(Date.now() - days * 86_400_000).toISOString();
-
-        if (['summary', 'top-buttons', 'daily-trend'].includes(type)) {
-            const service = reportService();
-            if (!service) return NextResponse.json({ success: false, error: 'ระบบสถิติยังไม่พร้อม' }, { status: 503 });
-            const { data, error } = await service.rpc('admin_event_analytics', { p_type: type, p_from: dateFrom, p_limit: Math.min(Number(searchParams.get('limit') ?? 20), 100) });
-            if (error) return NextResponse.json({ success: false, error: 'โหลดสถิติไม่สำเร็จ กรุณาลองใหม่' }, { status: 503 });
-            return NextResponse.json({ success: true, data });
-        }
 
         switch (type) {
             case 'summary': {

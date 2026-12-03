@@ -22,9 +22,8 @@ interface HistoryItem {
     type: 'premium_analysis' | 'gacha' | 'name_search';
     input_data: {
         surname?: string;
-        draftId?: string;
-        birthDate?: string | null;
-        birthTime?: string | null;
+        birthDate?: string;
+        birthTime?: string;
         focus?: FocusTopic;
         astDay?: string;
         raw_text?: string;
@@ -214,7 +213,6 @@ export default function HistoryPage() {
                                     </div>
 
                                     {/* Expanded Content */}
-                                    {item.type === 'premium_analysis' && item.input_data.draftId && <Link href={`/premium-analysis?draftId=${encodeURIComponent(item.input_data.draftId)}`} className="mx-6 mb-4 inline-flex min-h-11 items-center rounded-xl border border-amber-300/40 px-4 py-3 text-sm font-semibold text-amber-200">เปิดชุดเดิมและเลือกชื่อที่ชอบ</Link>}
                                     {expandedIds.has(item.id) && (
                                         <div className="border-t border-white/5 bg-slate-950/30 p-6 animate-fade-in-up">
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
