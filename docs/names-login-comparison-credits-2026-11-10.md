@@ -17,7 +17,7 @@
 
 API ใหม่ `POST /api/compare-names/compare` รองรับ `?preview=1` ตรวจราคาโดยไม่หักเครดิต ใช้ session จริง ไม่รับ user ID ราคา หรือคะแนนจากเบราว์เซอร์มาตัดสิน และใช้ `Cache-Control: private, no-store`
 
-Migration: `supabase/migrations/20261110045223_comparison_access_credits.sql`
+Migration: `supabase/migrations/20261203063501_comparison_access_credits.sql` (ติดตั้งและปรับเลขเวอร์ชันให้ตรงฐานข้อมูลเมื่อ 3 ธันวาคม 2569)
 
 ติดตั้ง migration นี้ใน Supabase ก่อนเปิดใช้บริการหักเครดิต โดยใช้กระบวนการ migration ของโครงการ หรือ SQL Editor หลังตรวจไฟล์ ต้องมีตาราง `user_profiles`, `credit_transactions` และระบบรายงานเดิมอยู่แล้ว
 

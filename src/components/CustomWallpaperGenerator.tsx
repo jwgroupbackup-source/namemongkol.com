@@ -256,8 +256,6 @@ export const CustomWallpaperGenerator: React.FC<CustomWallpaperGeneratorProps> =
     const theme = dayThemes[day] || dayThemes.sunday;
     const gradeStyle = gradeStyles[grade] || gradeStyles['C'];
     const luckyNumbers = providedLuckyNumbers || calculateLuckyNumbers(totalScore);
-    const fullName = surname ? `${name} ${surname}` : name;
-
     const CREDIT_COST = 15;
 
     useEffect(() => {
@@ -290,24 +288,9 @@ export const CustomWallpaperGenerator: React.FC<CustomWallpaperGeneratorProps> =
         setIsGenerating(true);
         try {
             // Deduct credits
-            const { error } = await supabase
-                .from('user_profiles')
-                .update({ credits: credits - CREDIT_COST })
-                .eq('id', user.id);
+            const { error } = await supabase.rpc('deduct_credits', { amount: CREDIT_COST });
 
             if (error) throw error;
-
-            // Try to record transaction (may fail due to RLS, but that's okay)
-            try {
-                await supabase.from('credit_transactions').insert({
-                    user_id: user.id,
-                    amount: -CREDIT_COST,
-                    type: 'custom_wallpaper',
-                    description: `สร้างวอลเปเปอร์มงคลส่วนตัว: ${fullName}`,
-                });
-            } catch {
-                // Transaction logging failed, but credit deduction succeeded
-            }
 
             setCredits(credits - CREDIT_COST);
             setIsPremiumUnlocked(true);

@@ -31,7 +31,7 @@ try {
         END $$;
         CREATE TRIGGER guard_test BEFORE UPDATE ON public.user_profiles FOR EACH ROW EXECUTE FUNCTION public.guard_test_credits();
     `);
-    const migration=await readFile(new URL('../supabase/migrations/20261110045223_comparison_access_credits.sql',import.meta.url),'utf8');
+    const migration=await readFile(new URL('../supabase/migrations/20261203063501_comparison_access_credits.sql',import.meta.url),'utf8');
     await db.exec(await readFile(new URL('../supabase/migrations/20261106100738_comparison_reports.sql',import.meta.url),'utf8'));
     await db.exec(await readFile(new URL('../supabase/migrations/20261106103315_comparison_report_snapshot_limit.sql',import.meta.url),'utf8'));
     await db.exec(migration);

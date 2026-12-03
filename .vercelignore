@@ -1,0 +1,12 @@
+.git
+.next
+.vercel
+.env*
+node_modules
+scratch
+.local
+.agents
+.codex
+.aws
+coverage
+*.tsbuildinfo

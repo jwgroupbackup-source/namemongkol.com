@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { withPaidService } from '@/lib/paidServiceServer';
 import { createClient } from '@supabase/supabase-js';
 import {
   DEFAULT_PALM_SYSTEM_PROMPT,
@@ -496,7 +497,9 @@ function getClientIp(req: Request): string {
 
 // ────── POST handler ──────
 
-export async function POST(req: Request) {
+export async function POST(req: Request) { return withPaidService(req, 'palm', generateResult); }
+
+async function generateResult(req: Request) {
   try {
     // Server-side rate limiter
     const clientIp = getClientIp(req);

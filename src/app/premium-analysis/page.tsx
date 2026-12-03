@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import { Suspense } from 'react';
 import ClientPage from './ClientPage';
 import { siteUrl } from '@/lib/seo';
 import { namingBrandDescription, premiumCurationDescription, namingScienceNames, premiumAnalysisDescription } from '@/data/namingApproach';
@@ -124,7 +125,7 @@ export default function PremiumAnalysisPage() {
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
             />
-            <ClientPage />
+            <Suspense fallback={<div className="min-h-[70vh] px-4 pt-32 text-center">กำลังเตรียมบริการคัดชื่อ…</div>}><ClientPage /></Suspense>
             <NamingApproachSummary premium />
             <NamingApproachFaq />
         </>

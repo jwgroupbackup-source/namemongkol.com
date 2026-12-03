@@ -63,3 +63,7 @@ next-env.d.ts
 /scratch/premium-aplus-import/
 /scratch/english-names/
 /scratch/celebrity-name-import/
+
+# Local commerce verification dependencies and browser evidence
+/scratch/growth-test-deps/
+/scratch/growth-qa/

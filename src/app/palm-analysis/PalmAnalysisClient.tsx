@@ -221,6 +221,7 @@ export default function PalmAnalysisClient() {
   const [, setUserCredits] = useState<number | null>(null);
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const inFlightRef = useRef(false);
+  const paidRequestRef = useRef<{ key: string; id: string } | null>(null);
 
   // Fetch user credits on mount + listen for auth changes
   useEffect(() => {
@@ -282,7 +283,6 @@ export default function PalmAnalysisClient() {
 
     // ── Fix: Lock immediately to prevent double-tap race condition ──
     inFlightRef.current = true;
-    let creditDeducted = false;
 
     try {
       const Swal = (await import('sweetalert2')).default;
@@ -312,7 +312,8 @@ export default function PalmAnalysisClient() {
       const latestCredits = await getEffectiveCredits(user.id);
       setUserCredits(latestCredits.total);
 
-      if (latestCredits.total < PALM_ANALYSIS_COST) {
+      const retryingRequest = paidRequestRef.current?.key === imageBase64;
+      if (latestCredits.total < PALM_ANALYSIS_COST && !retryingRequest) {
         const topupResult = await Swal.fire({
           title: '💰 เครดิตไม่เพียงพอ',
           html: `<p style="color:#cbd5e1">การวิเคราะห์ลายมือใช้ <strong style="color:#fbbf24">${PALM_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#ef4444">${latestCredits.total} เครดิต</strong></p>`,
@@ -334,10 +335,10 @@ export default function PalmAnalysisClient() {
       // Step 3: Confirmation
       const confirmResult = await Swal.fire({
         title: '✨ ยืนยันการวิเคราะห์',
-        html: `<p style="color:#cbd5e1">การวิเคราะห์ลายมือจะใช้ <strong style="color:#fbbf24">${PALM_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#34d399">${latestCredits.total} เครดิต</strong> (คงเหลือ ${latestCredits.total - PALM_ANALYSIS_COST} เครดิต)</p>`,
+        html: retryingRequest ? '<p>ตรวจสอบผลของรายการเดิม หากทำสำเร็จแล้วจะไม่ใช้เครดิตซ้ำ</p>' : `<p style="color:#cbd5e1">การวิเคราะห์ลายมือจะใช้ <strong style="color:#fbbf24">${PALM_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#34d399">${latestCredits.total} เครดิต</strong> (คงเหลือ ${latestCredits.total - PALM_ANALYSIS_COST} เครดิต)</p>`,
         icon: 'question',
         showCancelButton: true,
-        confirmButtonText: `ยืนยัน (ใช้ ${PALM_ANALYSIS_COST} เครดิต)`,
+        confirmButtonText: retryingRequest ? 'ตรวจสอบรายการเดิม' : `ยืนยัน (ใช้ ${PALM_ANALYSIS_COST} เครดิต)`,
         cancelButtonText: 'ยกเลิก',
         background: '#ffffff',
         color: '#1a1a3e',
@@ -346,23 +347,7 @@ export default function PalmAnalysisClient() {
       });
       if (!confirmResult.isConfirmed) return;
 
-      // Step 4: Deduct credits
-      const { error: deductError } = await supabase.rpc('deduct_credits', { amount: PALM_ANALYSIS_COST });
-      if (deductError) {
-        await Swal.fire({
-          title: 'เกิดข้อผิดพลาด',
-          text: 'ไม่สามารถหักเครดิตได้ กรุณาลองใหม่',
-          icon: 'error',
-          background: '#ffffff',
-          color: '#1a1a3e',
-          customClass: { popup: 'rounded-2xl border border-[#ddddf0] shadow-xl' },
-        });
-        return;
-      }
-
-      creditDeducted = true;
-      setUserCredits((prev) => (prev !== null ? prev - PALM_ANALYSIS_COST : null));
-      window.dispatchEvent(new Event('force_credits_update'));
+      if (paidRequestRef.current?.key !== imageBase64) paidRequestRef.current = { key: imageBase64, id: crypto.randomUUID() };
 
       // Proceed with analysis
       setIsAnalyzing(true);
@@ -382,7 +367,7 @@ export default function PalmAnalysisClient() {
           headers: {
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ imageBase64: compressed }),
+          body: JSON.stringify({ imageBase64: compressed, requestId: paidRequestRef.current!.id }),
           signal: controller.signal,
         });
         clearTimeout(timeoutId);
@@ -406,8 +391,7 @@ export default function PalmAnalysisClient() {
           throw new Error('รูปแบบข้อมูลผลวิเคราะห์ไม่ถูกต้อง');
         }
 
-        // Success — mark credits as consumed (no refund needed)
-        creditDeducted = false;
+        window.dispatchEvent(new Event('force_credits_update'));
         setResult(data);
       } catch (fetchErr) {
         clearTimeout(timeoutId);
@@ -415,18 +399,6 @@ export default function PalmAnalysisClient() {
       }
     } catch (err) {
       console.error('Analysis error:', err);
-
-      // ── Fix: Refund credits if deducted but analysis failed ──
-      if (creditDeducted) {
-        try {
-          await supabase.rpc('deduct_credits', { amount: -PALM_ANALYSIS_COST });
-          setUserCredits((prev) => (prev !== null ? prev + PALM_ANALYSIS_COST : null));
-          window.dispatchEvent(new Event('force_credits_update'));
-          console.log('[palm] Credits refunded after failed analysis');
-        } catch (refundErr) {
-          console.error('[palm] Failed to refund credits:', refundErr);
-        }
-      }
 
       if (err instanceof DOMException && err.name === 'AbortError') {
         setError('การวิเคราะห์ใช้เวลานานเกินไป กรุณาลองใหม่อีกครั้ง');

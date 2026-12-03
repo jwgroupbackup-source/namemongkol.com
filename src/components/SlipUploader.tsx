@@ -3,14 +3,18 @@
 import { useState } from 'react';
 import { supabase } from '@/utils/supabase';
 import { CreditReceivedModal } from './CreditReceivedModal';
+import { trackEvent } from '@/lib/analytics';
 
 interface SlipUploaderProps {
     amount?: number;
     credits?: number;
     tierId?: string;
+    orderId?: string;
+    expiresAt?: string;
+    onSuccess?: () => void;
 }
 
-export default function SlipUploader({ amount, credits, tierId }: SlipUploaderProps) {
+export default function SlipUploader({ amount, credits, tierId, orderId, expiresAt, onSuccess }: SlipUploaderProps) {
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [previewUrl, setPreviewUrl] = useState<string | null>(null);
     const [isLoading, setIsLoading] = useState(false);
@@ -36,6 +40,7 @@ export default function SlipUploader({ amount, credits, tierId }: SlipUploaderPr
 
         setIsLoading(true);
         setResult(null);
+        void trackEvent('funnel.payment.slip_submit', { metadata: { package_id: tierId } });
 
         try {
             const { data: { session } } = await supabase.auth.getSession();
@@ -52,6 +57,7 @@ export default function SlipUploader({ amount, credits, tierId }: SlipUploaderPr
 
             const formData = new FormData();
             formData.append('image', selectedFile);
+            if (orderId) formData.append('order_id', orderId);
 
             // Generate a unique transaction ID for this upload attempt
             const transId = `MANUAL-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -74,7 +80,7 @@ export default function SlipUploader({ amount, credits, tierId }: SlipUploaderPr
             if (response.ok && data.success) {
                 setResult({ success: true, message: data.message });
                 // Show Success Modal
-                setReceivedCredits(data.data?.creditAmount || credits || 0);
+                setReceivedCredits(data.data?.creditAmount ?? 0);
                 setShowSuccessModal(true);
 
                 // If success, force refresh credits
@@ -84,13 +90,13 @@ export default function SlipUploader({ amount, credits, tierId }: SlipUploaderPr
                 Swal.fire({
                     icon: 'error',
                     title: isDuplicate ? 'สลิปซ้ำ!' : 'ตรวจสอบไม่ผ่าน',
-                    text: data.message || 'เกิดข้อผิดพลาดในการตรวจสอบ',
+                    text: data.error || data.message || 'เกิดข้อผิดพลาดในการตรวจสอบ',
                     confirmButtonText: 'ตกลง',
                     confirmButtonColor: '#ef4444'
                 });
                 setResult({
                     success: false,
-                    message: data.message || 'เกิดข้อผิดพลาดในการตรวจสอบ'
+                    message: data.error || data.message || 'เกิดข้อผิดพลาดในการตรวจสอบ'
                 });
             }
         } catch (error) {
@@ -150,14 +156,14 @@ export default function SlipUploader({ amount, credits, tierId }: SlipUploaderPr
             {/* Ref ID (Mock) */}
             <div className="text-center mb-6">
                 <div className="inline-block bg-slate-100 px-4 py-1.5 rounded-full">
-                    <p className="text-slate-500 text-xs font-mono">Ref ID: {tierId?.split('-')[0] || '6881880026'}</p>
+                    <p className="text-slate-500 text-xs font-mono">รายการ: {orderId?.slice(0, 8) ?? 'กรุณาเลือกแพ็กเกจใหม่'}</p>
                 </div>
             </div>
 
             {/* Footer Info (Timer Mock) */}
             <div className="flex justify-between items-center text-xs text-slate-500 mb-4 px-2">
                 <span>กรุณาชำระเงินภายใน</span>
-                <span className="font-bold text-slate-700">10:00 นาที</span>
+                <span className="font-bold text-slate-700">{expiresAt ? new Date(expiresAt).toLocaleString('th-TH', { dateStyle: 'short', timeStyle: 'short' }) : 'ตามเวลาที่แสดงในรายการ'}</span>
             </div>
 
             {/* Confirm Button */}
@@ -200,9 +206,7 @@ export default function SlipUploader({ amount, credits, tierId }: SlipUploaderPr
                     // Optional: clear file/preview
                     setSelectedFile(null);
                     setPreviewUrl(null);
-                    if (window.location.pathname.includes('/topup')) {
-                        // maybe redirect or refresh?
-                    }
+                    onSuccess?.();
                 }}
                 creditAmount={receivedCredits}
             />

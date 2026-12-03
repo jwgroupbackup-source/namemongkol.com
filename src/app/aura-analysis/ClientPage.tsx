@@ -67,6 +67,7 @@ export default function ClientPage() {
     const [cooldown, setCooldown] = useState(0);
     const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const inFlightRef = useRef(false);
+    const paidRequestRef = useRef<{ key: string; id: string } | null>(null);
     const router = useRouter();
 
     const resultRef = useRef<HTMLDivElement>(null);
@@ -153,7 +154,6 @@ export default function ClientPage() {
 
         // Prevent double submits
         inFlightRef.current = true;
-        let creditDeducted = false;
 
         try {
             const Swal = (await import('sweetalert2')).default;
@@ -184,7 +184,8 @@ export default function ClientPage() {
             const latestCredits = await getEffectiveCredits(user.id);
             setUserCredits(latestCredits.total);
 
-            if (latestCredits.total < AURA_ANALYSIS_COST) {
+            const retryingRequest = paidRequestRef.current?.key === JSON.stringify({ name: trimmed, purpose, gender });
+            if (latestCredits.total < AURA_ANALYSIS_COST && !retryingRequest) {
                 const topupResult = await Swal.fire({
                     title: '💰 เครดิตไม่เพียงพอ',
                     html: `<p style="color:#cbd5e1">การวิเคราะห์ออร่าใช้ <strong style="color:#fbbf24">${AURA_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#ef4444">${latestCredits.total} เครดิต</strong></p>`,
@@ -207,10 +208,10 @@ export default function ClientPage() {
             // 3. Confirmation
             const confirmResult = await Swal.fire({
                 title: '✨ ยืนยันการวิเคราะห์ออร่าด้วย AI',
-                html: `<p style="color:#cbd5e1">การวิเคราะห์จะใช้ <strong style="color:#fbbf24">${AURA_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#34d399">${latestCredits.total} เครดิต</strong> (คงเหลือ ${latestCredits.total - AURA_ANALYSIS_COST} เครดิต)</p>`,
+                html: retryingRequest ? '<p>ตรวจสอบผลของรายการเดิม หากทำสำเร็จแล้วจะไม่ใช้เครดิตซ้ำ</p>' : `<p style="color:#cbd5e1">การวิเคราะห์จะใช้ <strong style="color:#fbbf24">${AURA_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#34d399">${latestCredits.total} เครดิต</strong> (คงเหลือ ${latestCredits.total - AURA_ANALYSIS_COST} เครดิต)</p>`,
                 icon: 'question',
                 showCancelButton: true,
-                confirmButtonText: `ยืนยัน (ใช้ ${AURA_ANALYSIS_COST} เครดิต)`,
+                confirmButtonText: retryingRequest ? 'ตรวจสอบรายการเดิม' : `ยืนยัน (ใช้ ${AURA_ANALYSIS_COST} เครดิต)`,
                 cancelButtonText: 'ยกเลิก',
                 background: '#1e293b',
                 color: '#fff',
@@ -223,24 +224,9 @@ export default function ClientPage() {
                 return;
             }
 
-            // 4. Deduct credits
-            const { error: deductError } = await supabase.rpc('deduct_credits', { amount: AURA_ANALYSIS_COST });
-            if (deductError) {
-                await Swal.fire({
-                    title: 'เกิดข้อผิดพลาด',
-                    text: 'ไม่สามารถหักเครดิตได้ กรุณาลองใหม่',
-                    icon: 'error',
-                    background: '#1e293b',
-                    color: '#fff',
-                    customClass: { popup: 'rounded-2xl' },
-                });
-                inFlightRef.current = false;
-                return;
-            }
-
-            creditDeducted = true;
-            setUserCredits((prev) => (prev !== null ? prev - AURA_ANALYSIS_COST : null));
-            window.dispatchEvent(new Event('force_credits_update'));
+            // The server commits the charge only after producing a valid result.
+            const requestKey = JSON.stringify({ name: trimmed, purpose, gender });
+            if (paidRequestRef.current?.key !== requestKey) paidRequestRef.current = { key: requestKey, id: crypto.randomUUID() };
 
             // 5. Transition to loading state
             setLoadingIdx(0);
@@ -257,6 +243,7 @@ export default function ClientPage() {
                         name: trimmed,
                         purpose,
                         gender: purpose === 'brand' ? undefined : gender,
+                        requestId: paidRequestRef.current!.id,
                     }),
                     signal: controller.signal,
                 });
@@ -274,8 +261,8 @@ export default function ClientPage() {
                     throw new Error(json.error || 'เกิดข้อผิดพลาด');
                 }
 
-                // API success, mark deduction as finalized
-                creditDeducted = false;
+                if (typeof json.remainingCredits === 'number') setUserCredits(json.remainingCredits);
+                window.dispatchEvent(new Event('force_credits_update'));
 
                 // Wait for loading animation to finish (minimum display time)
                 const minDelay = LOADING_MESSAGES.length * 1200;
@@ -289,18 +276,6 @@ export default function ClientPage() {
                 throw fetchErr;
             }
         } catch (err: unknown) {
-            // Refund credits if deducted but API failed
-            if (creditDeducted) {
-                try {
-                    await supabase.rpc('deduct_credits', { amount: -AURA_ANALYSIS_COST });
-                    setUserCredits((prev) => (prev !== null ? prev + AURA_ANALYSIS_COST : null));
-                    window.dispatchEvent(new Event('force_credits_update'));
-                    console.log('[aura] Credits refunded after failed analysis');
-                } catch (refundErr) {
-                    console.error('[aura] Failed to refund credits:', refundErr);
-                }
-            }
-
             let message = 'เกิดข้อผิดพลาด กรุณาลองใหม่';
             if (err instanceof DOMException && err.name === 'AbortError') {
                 message = 'การวิเคราะห์ใช้เวลานานเกินไป กรุณาลองใหม่อีกครั้ง';

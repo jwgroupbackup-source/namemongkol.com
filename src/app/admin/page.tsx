@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { Users, CreditCard, Receipt, TrendingUp, RefreshCw } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
+import { CommerceDashboard } from '@/components/admin/CommerceDashboard';
 
 export default function AdminDashboard() {
     const [stats, setStats] = useState({
@@ -43,7 +44,7 @@ export default function AdminDashboard() {
 
     const cards = [
         {
-            title: 'ผู้ใช้งานทั้งหมด',
+            title: 'สมาชิกทั่วไป',
             value: stats.totalUsers.toLocaleString(),
             icon: Users,
             color: 'text-blue-400',
@@ -67,7 +68,7 @@ export default function AdminDashboard() {
             desc: 'Total Credits Distributed'
         },
         {
-            title: 'รายการแจ้งโอน',
+            title: 'รายการเติมเงินสำเร็จ',
             value: stats.totalSlips.toLocaleString(),
             icon: Receipt,
             color: 'text-purple-400',
@@ -117,6 +118,7 @@ export default function AdminDashboard() {
                 ))}
             </div>
 
+            <CommerceDashboard />
             {/* Recent Activity Placeholder or Graph could go here */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <div className="bg-slate-900/50 border border-slate-700/50 rounded-2xl p-6">
@@ -137,8 +139,8 @@ export default function AdminDashboard() {
                     <h3 className="text-lg font-bold text-amber-200 mb-2">Admin Note</h3>
                     <p className="text-slate-400 text-sm">
                         สถิติทั้งหมดดึงมาจากฐานข้อมูล Supabase โดยตรง <br />
-                        ยอดเครดิตคือผลรวมจากทุก User Profile <br />
-                        ยอดรายได้คำนวณจากตาราง Slips ที่ผ่านการตรวจสอบแล้ว
+                        ยอดเครดิตนับเฉพาะสมาชิกทั่วไปและเครดิตต้อนรับที่ยังไม่หมดอายุ <br />
+                        ยอดเติมคำนวณจากรายการชำระสำเร็จ ตัดแอดมินและรายการทดสอบออก
                     </p>
                 </div>
             </div>

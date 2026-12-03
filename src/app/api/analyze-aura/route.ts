@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { generateAuraResult } from '@/utils/auraAnalysis';
 import { generateAuraImage } from '@/services/auraService';
+import { withPaidService } from '@/lib/paidServiceServer';
 
 export const maxDuration = 60;
 
@@ -30,7 +31,9 @@ function isRateLimited(ip: string): boolean {
 const VALID_PURPOSES = ['self', 'baby', 'brand'] as const;
 const VALID_GENDERS = ['male', 'female'] as const;
 
-export async function POST(req: Request) {
+export async function POST(req: Request) { return withPaidService(req, 'aura', generateResult); }
+
+async function generateResult(req: Request) {
     try {
         // 1. Rate limiting
         const ip = getClientIp(req);
