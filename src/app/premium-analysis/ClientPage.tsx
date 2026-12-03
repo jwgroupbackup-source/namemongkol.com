@@ -608,9 +608,9 @@ export default function PremiumAnalysisPage() {
 
                     {/* Surname */}
                     <div className="space-y-2 md:space-y-3">
-                        <label htmlFor="premium-surname" className="ml-1 text-sm font-bold text-[#2f2f4f]">นามสกุล <span className="text-red-500">*</span></label>
+                        <label htmlFor="premium-surname" className={styles.fieldLabel}>นามสกุล <span className={styles.requiredMark}>*</span></label>
                         <div className="relative group">
-                            <div className="absolute left-4 top-1/2 -translate-y-1/2 text-[#9b8ec4] transition-colors group-focus-within:text-[#a67828]">
+                            <div className={styles.inputIcon}>
                                 <User size={20} className="w-5 h-5 md:w-5 md:h-5" />
                             </div>
                             <input
@@ -620,7 +620,7 @@ export default function PremiumAnalysisPage() {
                                 onChange={(e) => setSurname(e.target.value)}
                                 placeholder="นามสกุลที่ใช้ร่วมกับชื่อใหม่"
                                 autoComplete="family-name"
-                                className={`${styles.surnameInput} w-full rounded-xl border pl-11 pr-4 text-base font-medium text-[#1a1a3e] transition-[border-color,box-shadow] placeholder:font-normal placeholder:text-[#9290a8] focus:border-[#b98228] focus:outline-none focus:ring-4 focus:ring-[#e8c87e]/25`}
+                                className={styles.surnameInput}
                             />
                         </div>
                     </div>
@@ -629,7 +629,7 @@ export default function PremiumAnalysisPage() {
                     <div className={`${styles.birthFields} grid grid-cols-1`}>
                         {/* Birth Date (Dropdowns) */}
                         <div className="space-y-2 md:space-y-3">
-                            <p className="ml-1 text-sm font-bold text-[#2f2f4f]">วันเกิด <span className="text-xs font-normal text-[#5a5a82]">(พ.ศ.)</span></p>
+                            <p className={styles.fieldLabel}>วันเกิด <span className={styles.labelHint}>(พ.ศ.)</span></p>
                             <div className={`${styles.dateGrid} grid`}>
                                 {/* Day */}
                                 <div className="col-span-4 sm:col-span-3 relative">
@@ -640,7 +640,7 @@ export default function PremiumAnalysisPage() {
                                         placeholder="วัน"
                                         ariaLabel="วันเกิด"
                                         searchPlaceholder="ค้นหาวัน..."
-                                        variant="light"
+                                        variant="dark"
                                     />
                                 </div>
 
@@ -653,7 +653,7 @@ export default function PremiumAnalysisPage() {
                                         placeholder="เดือน"
                                         ariaLabel="เดือนเกิด"
                                         searchPlaceholder="ค้นหาเดือน..."
-                                        variant="light"
+                                        variant="dark"
                                     />
                                 </div>
 
@@ -666,7 +666,7 @@ export default function PremiumAnalysisPage() {
                                         placeholder="ปี พ.ศ."
                                         ariaLabel="ปีเกิด พ.ศ."
                                         searchPlaceholder="ค้นหาปี พ.ศ...."
-                                        variant="light"
+                                        variant="dark"
                                     />
                                 </div>
                             </div>
@@ -675,7 +675,7 @@ export default function PremiumAnalysisPage() {
                         {/* Birth Time */}
                         <div className="space-y-2 md:space-y-3">
                             <div className={styles.timeHeading}>
-                                <p className="ml-1 text-sm font-bold text-[#2f2f4f]">เวลาเกิด</p>
+                                <p className={styles.fieldLabel}>เวลาเกิด</p>
                                 <label htmlFor="unknownTime" className={styles.unknownTime}>
                                     <input
                                         type="checkbox"
@@ -685,12 +685,11 @@ export default function PremiumAnalysisPage() {
                                             setIsUnknownTime(e.target.checked);
                                             if (e.target.checked) setBirthTime('');
                                         }}
-                                        className="rounded border-[#ddddf0] bg-[#fafafd] text-[#c9933a] focus:ring-[#e8c87e]"
                                     />
                                     ไม่ทราบเวลา
                                 </label>
                             </div>
-                            <div className={`${styles.timeGrid} grid grid-cols-2 gap-3 md:gap-4 ${isUnknownTime ? 'opacity-50 pointer-events-none' : ''}`}>
+                            <div className={`${styles.timeGrid} grid grid-cols-2 gap-3 md:gap-4`}>
                                 {/* Hour */}
                                 <div className="relative">
                                     <SearchableSelect
@@ -701,7 +700,7 @@ export default function PremiumAnalysisPage() {
                                         placeholder="นาฬิกา"
                                         ariaLabel="ชั่วโมงเกิด"
                                         searchPlaceholder="ค้นหา..."
-                                        variant="light"
+                                        variant="dark"
                                     />
                                 </div>
 
@@ -715,7 +714,7 @@ export default function PremiumAnalysisPage() {
                                         placeholder="นาที"
                                         ariaLabel="นาทีเกิด"
                                         searchPlaceholder="ค้นหา..."
-                                        variant="light"
+                                        variant="dark"
                                     />
                                 </div>
                             </div>
@@ -725,31 +724,27 @@ export default function PremiumAnalysisPage() {
 
                     {/* Gender */}
                     <div className="space-y-2 md:space-y-3">
-                        <label className="ml-1 text-sm font-bold text-[#2f2f4f]">เพศ</label>
-                        <div className="grid grid-cols-2 gap-3 p-0 md:p-1">
+                        <span className={styles.fieldLabel}>เพศ</span>
+                        <div className={styles.genderGrid}>
                             <button
                                 type="button"
                                 onClick={() => setGender('male')}
                                 aria-pressed={gender === 'male'}
-                                className={`min-h-12 rounded-lg border py-3 text-sm font-bold transition-colors duration-200 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 ${gender === 'male'
-                                    ? 'border-[#c9933a] bg-[#fff9eb] text-[#1a1a3e] ring-2 ring-[#e8c87e]/35'
-                                    : 'border-[#ddddf0] bg-[#fafafd] text-[#5a5a82] hover:border-[#9b8ec4] hover:text-[#1a1a3e]'
-                                    }`}
+                                className={styles.genderButton}
                             >
                                 <Mars className="h-4 w-4" />
                                 <span>ชาย</span>
+                                {gender === 'male' ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
                             </button>
                             <button
                                 type="button"
                                 onClick={() => setGender('female')}
                                 aria-pressed={gender === 'female'}
-                                className={`min-h-12 rounded-lg border py-3 text-sm font-bold transition-colors duration-200 flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 ${gender === 'female'
-                                    ? 'border-[#c9933a] bg-[#fff9eb] text-[#1a1a3e] ring-2 ring-[#e8c87e]/35'
-                                    : 'border-[#ddddf0] bg-[#fafafd] text-[#5a5a82] hover:border-[#9b8ec4] hover:text-[#1a1a3e]'
-                                    }`}
+                                className={styles.genderButton}
                             >
                                 <Venus className="h-4 w-4" />
                                 <span>หญิง</span>
+                                {gender === 'female' ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
                             </button>
                         </div>
                     </div>
@@ -771,19 +766,18 @@ export default function PremiumAnalysisPage() {
                                     key={option.key}
                                     onClick={() => setFocus(option.key)}
                                     aria-pressed={isActive}
-                                    className={`${styles.focusCard} group relative flex items-center hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 motion-reduce:transform-none`}
+                                    className={`${styles.focusCard} relative flex items-center`}
                                 >
 
                                     {/* Icon Box */}
                                     <div className={styles.focusIcon}>
                                         {React.cloneElement(option.icon as React.ReactElement<{ size: number }>, { size: 24 })}
-                                        {isActive ? <span className={styles.selectedMark}><Check size={11} aria-hidden="true" /></span> : null}
                                     </div>
 
                                     {/* Text Content */}
                                     <div className={`${styles.focusText} flex-1 text-left z-10`}>
                                         <div className="flex items-center gap-2">
-                                            <h4 className="font-bold text-[#2f2f4f]">
+                                            <h4>
                                                 {option.title}
                                             </h4>
                                         </div>
@@ -791,6 +785,7 @@ export default function PremiumAnalysisPage() {
                                             {option.subtitle}
                                         </p>
                                     </div>
+                                    <span className={styles.selectedMark} aria-hidden="true">{isActive ? <Check size={12} /> : null}</span>
                                 </button>
                             );
                         })}
