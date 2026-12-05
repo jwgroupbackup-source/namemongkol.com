@@ -1,7 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Shield, Star, Zap, CheckCircle2, XCircle, Sparkles, HelpCircle, ChevronDown } from 'lucide-react';
+import React from 'react';
+import { Shield, Star, Zap, CheckCircle2, XCircle, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { premiumCurationDescription } from '@/data/namingApproach';
 
@@ -35,23 +35,7 @@ const featureCards = [
 ];
 
 export default function PremiumSEOSection({ allNamesLength, freeNamesCount = 0 }: PremiumSEOSectionProps) {
-    const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(null);
     const freeNamesLabel = freeNamesCount > 0 ? freeNamesCount.toLocaleString('th-TH') : 'อัปเดตจากฐานข้อมูล';
-
-    const faqs = [
-        {
-            q: 'เปลี่ยนชื่อมงคล Pro ต่างจากค้นหาทั่วไปอย่างไร?',
-            a: `${premiumCurationDescription} ส่วนหน้าเครื่องมือมีตัวเลือกวันเกิด อักษรนำ และผลรวมเลขศาสตร์ตามเงื่อนไขที่เลือก`,
-        },
-        {
-            q: 'วรรคเดชและวรรคศรีคืออะไร?',
-            a: 'วรรคเดชช่วยเสริมอำนาจ บารมี และความก้าวหน้า ส่วนวรรคศรีช่วยเสริมโชคลาภ เสน่ห์ และความนิยม เหมาะกับเป้าหมายชีวิตที่ต่างกัน',
-        },
-        {
-            q: 'เปลี่ยนชื่อมงคล Pro ใช้กี่เครดิต?',
-            a: 'การปลดล็อกรายชื่อใช้ 15 เครดิตต่อครั้ง โดยแสดงได้สูงสุด 20 รายชื่อต่อหมวดอักษรที่เลือก',
-        },
-    ];
 
     const comparisons = [
         { feature: 'คัดกรองอักษรกาลกิณี', free: true, pro: true },
@@ -155,7 +139,7 @@ export default function PremiumSEOSection({ allNamesLength, freeNamesCount = 0 }
                             <strong className="text-emerald-700">คำแนะนำสำคัญ:</strong> หลังได้ชื่อที่ต้องการแล้ว อย่าลืมนำไป
                         </p>
                         <Link prefetch={false}
-                            href="/"
+                            href="/name-check"
                             className="inline-flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-white px-8 py-4 font-black text-[#1a1a3e] shadow-[0_12px_32px_rgba(16,185,129,0.12)] transition-all hover:-translate-y-1 hover:border-emerald-300 hover:bg-emerald-50"
                         >
                             <Sparkles size={20} className="text-emerald-600" />
@@ -168,39 +152,6 @@ export default function PremiumSEOSection({ allNamesLength, freeNamesCount = 0 }
                 </div>
             </div>
 
-            <div className="mx-auto max-w-3xl px-4 pb-20">
-                <h2 className="mb-8 flex items-center justify-center gap-3 text-center text-2xl font-black text-[#1a1a3e] md:text-3xl">
-                    <HelpCircle className="h-8 w-8 text-emerald-700" />
-                    คำถามที่พบบ่อย
-                </h2>
-
-                <div className="space-y-4">
-                    {faqs.map((faq, index) => {
-                        const isOpen = openFaqIndex === index;
-                        return (
-                            <div key={faq.q} className={`overflow-hidden rounded-2xl border bg-white transition-all duration-300 ${isOpen ? 'border-emerald-300 shadow-[0_14px_34px_rgba(16,185,129,0.12)]' : 'border-emerald-100 shadow-sm'}`}>
-                                <button
-                                    type="button"
-                                    onClick={() => setOpenFaqIndex(isOpen ? null : index)}
-                                    className="flex w-full items-start justify-between gap-4 px-6 py-5 text-left font-bold text-[#1a1a3e] transition-colors hover:text-emerald-700 focus:outline-none"
-                                >
-                                    <span className="flex items-start gap-3 text-base sm:text-lg">
-                                        <span className="shrink-0 font-black text-emerald-700">Q.</span>
-                                        <span className="pt-0.5 leading-snug">{faq.q}</span>
-                                    </span>
-                                    <ChevronDown className={`mt-1 h-5 w-5 shrink-0 text-[#5a5a82] transition-transform duration-300 ${isOpen ? 'rotate-180 text-emerald-700' : ''}`} />
-                                </button>
-                                <div className={`overflow-hidden transition-all duration-300 ease-in-out ${isOpen ? 'max-h-[500px] bg-emerald-50/50' : 'max-h-0'}`}>
-                                    <div className="flex items-start gap-3 p-6 pt-0 text-sm leading-relaxed text-[#5a5a82] sm:text-base">
-                                        <span className="shrink-0 font-black text-amber-700">A.</span>
-                                        <span className="pt-0.5">{faq.a}</span>
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-            </div>
         </section>
     );
 }

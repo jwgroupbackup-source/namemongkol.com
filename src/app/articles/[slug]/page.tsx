@@ -1,5 +1,5 @@
 import { NamingNavigation } from '@/components/names/NamingShell';
-import { NamingArticleJourney } from '@/components/names/NamingArticleJourney';
+import { ChangeNameProLink, NamingArticleJourney } from '@/components/names/NamingArticleJourney';
 import { getArticleNamingJourney } from '@/lib/articleNamingJourney';
 import { ArticleNameFilter } from '@/components/names/ArticleNameFilter';
 import nameTableStyles from '@/components/names/article-name-filter.module.css';
@@ -1085,6 +1085,7 @@ export default async function ArticlePage({ params }: Props) {
                         <p className="lead rounded-2xl border border-amber-500/30 bg-amber-50 p-5 text-xl font-medium text-[#1a1a3e] shadow-sm leading-relaxed">
                             {article.excerpt}
                         </p>
+                        <ChangeNameProLink slug={article.slug} />
                         <div id={nameTables.total ? 'article-name-tables' : undefined} className={nameTables.total ? nameTableStyles.content : undefined} dangerouslySetInnerHTML={{ __html: articleContentHtml }} />
                     </article>
                     {nameTables.total > 0 && <NamingArticleJourney slug={article.slug} />}
