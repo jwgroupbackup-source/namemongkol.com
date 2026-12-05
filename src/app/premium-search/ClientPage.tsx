@@ -27,7 +27,7 @@ import PremiumNameCard from './components/PremiumNameCard';
 import cardStyles from './components/PremiumNameCard.module.css';
 import PremiumAlphabetBar from './components/PremiumAlphabetBar';
 import PremiumSEOSection from './components/PremiumSEOSection';
-import { SoftYellowGlowBackground } from '@/components/ui/background-components';
+import { PremiumSearchIntro } from './components/PremiumSearchIntro';
 import { trackEvent } from '@/lib/analytics';
 import { usePremiumNameCatalog } from '@/hooks/usePremiumNameCatalog';
 
@@ -346,9 +346,7 @@ export default function ClientPage() {
     };
 
     return (
-        <SoftYellowGlowBackground className="overflow-x-hidden font-sans text-[#5a5a82] selection:bg-amber-200 selection:text-[#172033]">
-            <main className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-24 pt-4 sm:px-6 md:pt-28">
-                <div className="space-y-4 md:space-y-10">
+        <>
                     <PremiumHeader 
                         totalNames={publishedCount}
                         latestAddedAt={latestAddedAt}
@@ -356,6 +354,7 @@ export default function ClientPage() {
                         availableLettersCount={availableLetters.length} 
                         credits={userCredits} 
                     />
+                    <PremiumSearchIntro />
 
                     {/* Ultra Premium Filter Panel */}
                     <p className="text-sm text-slate-600">กำลังเลือกชื่อเล่น? <Link prefetch={false} href="/nicknames?group=aplus" className="inline-flex min-h-11 items-center font-bold text-amber-800 underline underline-offset-4">ดูชื่อเล่นมงคลเกรด A+</Link></p>
@@ -586,9 +585,6 @@ export default function ClientPage() {
                     )}
 
                     <PremiumSEOSection allNamesLength={publishedCount} freeNamesCount={freeNamesCount} />
-
-                </div>
-            </main>
-        </SoftYellowGlowBackground>
+        </>
     );
 }

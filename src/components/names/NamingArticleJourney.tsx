@@ -3,6 +3,19 @@ import Link from 'next/link';
 import { getArticleNamingJourney } from '@/lib/articleNamingJourney';
 import styles from './namingArticleJourney.module.css';
 
+/** Keep this contextual link available for both CMS and repository article bodies. */
+export function ChangeNameProLink({ slug }: { slug: string }) {
+    const proStep = getArticleNamingJourney(slug)?.steps.find(step => step.href === '/premium-search');
+    if (!proStep) return null;
+    return (
+        <p className="my-6 text-base leading-8 text-[#5a5a82]">
+            หากยังไม่มีชื่อใหม่ในใจ ลอง{' '}
+            <Link prefetch={false} href={proStep.href} className="font-semibold text-amber-800 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-amber-700">{proStep.label}</Link>
+            {' '}ตามวันเกิด อักษรนำ และผลรวมชื่อ แล้วนำตัวเลือกไปตรวจร่วมกับนามสกุล ดูเงื่อนไขเครดิตก่อนปลดล็อกรายชื่อเพิ่มเติม
+        </p>
+    );
+}
+
 export function NamingArticleJourney({ slug }: { slug: string }) {
     const journey = getArticleNamingJourney(slug);
     if (!journey) return null;

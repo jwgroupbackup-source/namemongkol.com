@@ -1,7 +1,7 @@
 import type { DayKey } from '@/types';
 
 type NamingProfile = {
-    intent: 'real' | 'nickname' | 'comparison' | 'meaning';
+    intent: 'real' | 'nickname' | 'comparison' | 'meaning' | 'change';
     gender?: 'boys' | 'girls';
     day?: DayKey;
     birthday?: boolean;
@@ -34,7 +34,8 @@ export const NAMING_ARTICLE_PROFILES: Readonly<Record<string, NamingProfile>> = 
     'boy-names-wednesday-night-2569': { intent: 'real', gender: 'boys', day: 'wednesday_night' },
     'what-is-name-analysis': { intent: 'real', discovery: 'search' },
     'free-name-analysis-numerology-guide': { intent: 'real', discovery: 'search' },
-    'change-auspicious-name-checklist-numerology-thaksa-ayatana-surname': { intent: 'real', discovery: 'search' },
+    'change-auspicious-name-checklist-numerology-thaksa-ayatana-surname': { intent: 'change' },
+    'change-name-destiny-tuning-2569': { intent: 'change' },
     'nickname-kalakini-effect': { intent: 'nickname' },
     '131-grade-a-auspicious-digital-nicknames': { intent: 'nickname' },
     'real-name-nickname-numerology': { intent: 'comparison' },
@@ -75,6 +76,18 @@ function categoryLink(profile: NamingProfile): JourneyLink {
 export function getArticleNamingJourney(slug: string): ArticleNamingJourney | null {
     if (!Object.hasOwn(NAMING_ARTICLE_PROFILES, slug)) return null;
     const profile = NAMING_ARTICLE_PROFILES[slug];
+    if (profile.intent === 'change') {
+        return {
+            title: 'ค้นชื่อใหม่ แล้วตรวจชื่อเต็มก่อนเปลี่ยนจริง',
+            description: 'เริ่มจากสำรวจความหมาย หากต้องการคัดจากฐานพรีเมียมจึงใช้ Pro แล้วตรวจชื่อที่เลือกกับนามสกุล ผลตามความเชื่อเป็นข้อมูลประกอบการตัดสินใจ',
+            steps: [
+                { href: '/search', label: 'ค้นหาตัวเลือกชื่อจริงพร้อมความหมายฟรี', description: 'คัดเสียงเรียกและความหมายที่ชอบไว้หลายตัวเลือกก่อน' },
+                { href: '/premium-search', label: 'คัดชื่อใหม่เพื่อเปลี่ยนชื่อมงคลด้วย Pro', description: 'เลือกจากฐานพรีเมียมด้วยวันเกิด อักษรนำ และผลรวมชื่อ ดูเงื่อนไขเครดิตก่อนปลดล็อก' },
+                { href: '/name-check', label: 'วิเคราะห์ชื่อใหม่ร่วมกับนามสกุลฟรี', description: 'ตรวจตัวสะกด ผลรวมชื่อเต็ม คู่เลข และทักษา ก่อนตัดสินใจใช้จริง' },
+            ],
+            related: [meaningGuide],
+        };
+    }
     if (profile.intent === 'nickname') {
         return {
             title: 'เลือกชื่อเล่นจากความหมาย แล้วแยกตรวจชื่อจริง',

@@ -9,7 +9,7 @@ describe('search-intent next steps', () => {
             search: ['/meaning', '/name-check', '/names', '/nicknames'],
             baby: ['/nicknames/meaning/happiness', '/nicknames/unisex', '/articles/name-meaning-vs-numerology'],
             analysis: ['/search', '/compare-names', '/articles/name-meaning-vs-numerology'],
-            premium: ['/nicknames', '/name-check'],
+            premium: ['/articles/change-auspicious-name-checklist-numerology-thaksa-ayatana-surname', '/articles/change-name-destiny-tuning-2569', '/name-check', '/nicknames'],
         } as const;
         const headings = new Set<string>();
         for (const context of Object.keys(expected) as (keyof typeof expected)[]) {

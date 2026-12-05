@@ -23,6 +23,8 @@
 
 ## Meaning and decision journeys (items 4–6)
 
+The owner for “เปลี่ยนชื่อมงคล” remains `/premium-search`. The change-name checklist and the 2569 preparation guide support this owner with contextual links and a dedicated journey: `/search` → `/premium-search` → `/name-check`. They retain their separate informational intent and self-canonicals. Pro filters the given name; personal surname checks happen in the full-name analysis tool. See [the Pro SEO delivery and GSC measurement checklist](./seo-change-name-pro-2026-12-05.md).
+
 Naming articles use an explicit journey registry, linking to the relevant birthday category, real-name meaning lookup and surname analysis. Card name links for the discovery whitelist provide the category-to-meaning step without adding another action row; other names retain their analysis and favorite actions. Nicknames and English names keep their own datasets; they are not treated as entries in the Thai real-name meaning catalog.
 
 The meaning page shows published catalog meaning separately from numerology. CMS approval is an editorial publication state, not independent dictionary verification. Unconfirmed readings stay hidden; missing external references are stated openly. Only the bounded discovery whitelist with actual publishable meaning is eligible for discovery indexing and sitemap inclusion. Pending, rejected, unavailable and non-discovery names must not become indexed dictionary claims merely because the numeric calculation works.

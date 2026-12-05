@@ -10,7 +10,7 @@ export const namingScienceNames = namingSciences.map(science => science.name);
 export const namingScienceList = namingScienceNames.join(', ');
 export const namingBrandDescription = `NameMongkol ผสาน 4 ศาสตร์ ได้แก่ ${namingScienceList} ในการวิเคราะห์และคัดสรรชื่อ`;
 export const premiumCurationDescription = 'ฐานรายชื่อพรีเมียมของ NameMongkol รวบรวมและคัดกรองล่วงหน้าโดยทีมงานตามหลักทั้ง 4 ศาสตร์ก่อนนำเข้าระบบ เพื่อให้ผู้ใช้เริ่มเลือกจากรายชื่อที่ผ่านการคัดสรรแล้ว';
-export const premiumSearchDescription = `คัดชื่อจากฐานพรีเมียมที่ทีมงานคัดล่วงหน้าตาม${namingScienceList} พร้อมตัวเลือกวันเกิดและผลรวมชื่อ`;
+export const premiumSearchDescription = 'เปลี่ยนชื่อมงคลตามวันเกิด คัดชื่อจากฐานพรีเมียมที่ทีมงานคัดล่วงหน้าด้วย 4 ศาสตร์ เลือกอักษรนำและผลรวม แล้ววิเคราะห์ร่วมกับนามสกุลก่อนใช้จริง';
 export const premiumAnalysisDescription = `เลือกชื่อจากฐานพรีเมียมที่ทีมงานคัดล่วงหน้าตาม${namingScienceList} แล้วคัดตามวันเกิด นามสกุล และเป้าหมาย`;
 export const personalNameCheckNote = 'การคัดรายชื่อไว้ล่วงหน้าเป็นจุดเริ่มต้นในการเลือกชื่อ ผู้ใช้ควรตรวจความเหมาะสมกับวันเกิดและนามสกุลของตนเองอีกครั้งก่อนใช้จริง ชื่อหนึ่งจึงไม่ได้เหมาะกับทุกวันเกิดหรือทุกนามสกุล';
 export const namingContentUpdatedAt = '2026-11-17';

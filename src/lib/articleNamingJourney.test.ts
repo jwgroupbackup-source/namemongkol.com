@@ -7,7 +7,7 @@ import { articles } from '@/data/articles';
 import { namingBirthdayLinks } from '@/data/babyNaming';
 import { isRedirectedArticleSlug } from './articleRedirects';
 import { getArticleNamingJourney, NAMING_ARTICLE_PROFILES } from './articleNamingJourney';
-import { NamingArticleJourney } from '@/components/names/NamingArticleJourney';
+import { ChangeNameProLink, NamingArticleJourney } from '@/components/names/NamingArticleJourney';
 import { NICKNAME_COLLECTION_LINKS } from './nicknameCollectionLinks';
 
 describe('contextual article naming journeys', () => {
@@ -54,6 +54,26 @@ describe('contextual article naming journeys', () => {
         expect(journey.steps.at(-1)?.label).toContain('ชื่อจริง');
         expect(journey.steps.some(step => step.href.startsWith('/meaning'))).toBe(false);
         expect(journey.related[0].href).toBe('/articles/real-name-nickname-numerology');
+    });
+
+    it('connects only the change-name guides to Pro before full-name analysis', () => {
+        for (const slug of ['change-auspicious-name-checklist-numerology-thaksa-ayatana-surname', 'change-name-destiny-tuning-2569']) {
+            const journey = getArticleNamingJourney(slug)!;
+            expect(journey.steps.map(step => step.href)).toEqual(['/search', '/premium-search', '/name-check']);
+            expect(journey.steps[1].label).toContain('เปลี่ยนชื่อมงคล');
+            expect(journey.steps[1].description).toContain('เครดิต');
+            expect(journey.steps[2].label).toContain('นามสกุล');
+            const contextualLink = renderToStaticMarkup(React.createElement(ChangeNameProLink, { slug }));
+            expect(contextualLink).toContain('href="/premium-search"');
+            expect(contextualLink).toContain('นามสกุล');
+            expect(contextualLink).toContain('เครดิต');
+        }
+        for (const slug of Object.keys(NAMING_ARTICLE_PROFILES)) {
+            if (NAMING_ARTICLE_PROFILES[slug].intent !== 'change') {
+                expect(getArticleNamingJourney(slug)?.steps.some(step => step.href === '/premium-search'), slug).toBe(false);
+                expect(renderToStaticMarkup(React.createElement(ChangeNameProLink, { slug })), slug).toBe('');
+            }
+        }
     });
 
     it('renders readable crawlable anchors before hydration with no extra H1 or personal tracking', () => {
