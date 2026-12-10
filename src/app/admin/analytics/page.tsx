@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
     BarChart3,
     MousePointerClick,
@@ -10,6 +10,7 @@ import {
     TrendingUp,
 } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
+import type { buildWallpaperFunnel, buildWallpaperTrend } from '@/lib/wallpaperFunnel';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -34,64 +35,15 @@ interface DailyTrend {
     unique_users: number;
 }
 
-interface FunnelStage {
-    key: string;
-    label: string;
-    events: number;
-    uniqueSessions: number;
-    rateFromView: number;
-    rateFromPrev: number;
-}
-
-interface WallpaperFunnel {
-    source: string;
-    offsetDays?: number;
-    sampleSize: number;
-    clickSessions?: number;
-    authGateRateFromClick?: number;
-    guestAllowedRateFromClick?: number;
-    breakdown?: {
-        premium: {
-            downloadClick: number;
-            authGate: number;
-            guestAllowed: number;
-            downloadStart: number;
-            downloadSuccess: number;
-            successRateFromClick: number;
-        };
-        nonPremium: {
-            downloadClick: number;
-            authGate: number;
-            guestAllowed: number;
-            downloadStart: number;
-            downloadSuccess: number;
-            successRateFromClick: number;
-        };
-    };
-    stages: FunnelStage[];
-}
-
-interface WallpaperDailyTrendPoint {
-    date: string;
-    pageViewSessions: number;
-    clickSessions: number;
-    downloadSuccessSessions: number;
-    successRateFromView: number;
-    rolling7SuccessRateFromView: number;
-    authGateRateFromClick: number;
-    guestAllowedRateFromClick: number;
-    premiumClick: number;
-    premiumSuccess: number;
-    premiumSuccessRateFromClick: number;
-    nonPremiumClick: number;
-    nonPremiumSuccess: number;
-    nonPremiumSuccessRateFromClick: number;
-}
+type WallpaperFunnel = ReturnType<typeof buildWallpaperFunnel>;
+type WallpaperDailyTrendPoint = ReturnType<typeof buildWallpaperTrend>[number];
 
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 export default function AdminAnalyticsPage() {
+    const requestSequence = useRef(0);
+    const [analyticsError, setAnalyticsError] = useState('');
     const [days, setDays] = useState(7);
     const [loading, setLoading] = useState(true);
     const [summary, setSummary] = useState<Summary | null>(null);
@@ -103,7 +55,9 @@ export default function AdminAnalyticsPage() {
     const [wallpaperDailyTrend, setWallpaperDailyTrend] = useState<WallpaperDailyTrendPoint[]>([]);
 
     const fetchData = useCallback(async () => {
+        const sequence = ++requestSequence.current;
         setLoading(true);
+        setAnalyticsError('');
         try {
             const { data: { session } } = await supabase.auth.getSession();
             const headers = { Authorization: `Bearer ${session?.access_token || ''}` };
@@ -118,14 +72,15 @@ export default function AdminAnalyticsPage() {
                 fetch(`${base}?type=wallpaper-daily-trend&days=${days}&source=${funnelSource}`, { headers }),
             ]);
 
-            const [sumJson, btnJson, trendJson, funnelJson, funnelPrevJson, wallpaperDailyJson] = await Promise.all([
-                sumRes.json(),
-                btnRes.json(),
-                trendRes.json(),
-                funnelRes.json(),
-                funnelPrevRes.json(),
-                wallpaperDailyRes.json(),
-            ]);
+            const [sumJson, btnJson, trendJson, funnelJson, funnelPrevJson, wallpaperDailyJson] = await Promise.all(
+                [sumRes, btnRes, trendRes, funnelRes, funnelPrevRes, wallpaperDailyRes].map(async response => {
+                    if (!response.ok) throw new Error('โหลดข้อมูล Analytics ไม่สำเร็จ กรุณาลองใหม่');
+                    const result = await response.json();
+                    if (!result.success) throw new Error('โหลดข้อมูล Analytics ไม่สำเร็จ กรุณาลองใหม่');
+                    return result;
+                }),
+            );
+            if (sequence !== requestSequence.current) return;
 
             if (sumJson.success) setSummary(sumJson.data);
             if (btnJson.success) setTopButtons(btnJson.data);
@@ -134,9 +89,17 @@ export default function AdminAnalyticsPage() {
             if (funnelPrevJson.success) setWallpaperFunnelPrev(funnelPrevJson.data);
             if (wallpaperDailyJson.success) setWallpaperDailyTrend(wallpaperDailyJson.data.trend ?? []);
         } catch (err) {
+            if (sequence !== requestSequence.current) return;
             console.error('Failed to load analytics', err);
+            setAnalyticsError('โหลดข้อมูล Analytics ไม่สำเร็จ กดรีเฟรชเพื่อลองใหม่');
+            setWallpaperFunnel(null);
+            setWallpaperFunnelPrev(null);
+            setWallpaperDailyTrend([]);
+            setSummary(null);
+            setTopButtons([]);
+            setDailyTrend([]);
         } finally {
-            setLoading(false);
+            if (sequence === requestSequence.current) setLoading(false);
         }
     }, [days, funnelSource]);
 
@@ -188,20 +151,14 @@ export default function AdminAnalyticsPage() {
     const previousSuccessRate = wallpaperFunnelPrev?.stages.find((s) => s.key === 'wallpapers.download.success')?.rateFromView ?? 0;
     const successRateDelta = currentSuccessRate - previousSuccessRate;
     const authGateRate = wallpaperFunnel?.authGateRateFromClick ?? 0;
-    const guestAllowedRate = wallpaperFunnel?.guestAllowedRateFromClick ?? 0;
+    const hasCurrentData = (wallpaperFunnel?.sampleSize ?? 0) > 0;
+    const hasComparison = hasCurrentData && (wallpaperFunnelPrev?.sampleSize ?? 0) > 0
+        && wallpaperFunnel?.legacyEventCount === 0 && wallpaperFunnelPrev?.legacyEventCount === 0;
     const latestRolling7Rate = wallpaperDailyTrend.at(-1)?.rolling7SuccessRateFromView ?? 0;
 
-    const getAlertStatus = () => {
-        if (authGateRate >= 45) return { level: 'critical', message: 'Auth Gate สูงผิดปกติ ควรลดแรงเสียดทานเพิ่ม' };
-        if (authGateRate >= 30) return { level: 'warning', message: 'Auth Gate ยังสูง ควรจับตา conversion leak' };
-        if (successRateDelta < -1.0) return { level: 'warning', message: 'Success Rate ลดลงเทียบช่วงก่อนหน้า' };
-        if (funnelSource === 'google_organic' && guestAllowedRate < 20) {
-            return { level: 'warning', message: 'Guest Allowed ต่ำกว่าที่คาดสำหรับ organic experiment' };
-        }
-        return { level: 'healthy', message: 'Metrics อยู่ในช่วงที่ควบคุมได้' };
-    };
-
-    const alertStatus = getAlertStatus();
+    const measurementMessage = analyticsError || (!hasCurrentData
+        ? 'กำลังเก็บข้อมูล Funnel v2 ไม่ใช้ข้อมูลเดิมที่สุ่มเก็บมาคำนวณร่วมกัน'
+        : 'ดาวน์โหลดสำหรับสมาชิก: ดูการกลับมาและดาวน์โหลดต่อหลังล็อกอิน');
 
     const exportFunnelCsv = () => {
         if (!wallpaperFunnel) return;
@@ -213,13 +170,20 @@ export default function AdminAnalyticsPage() {
         rows.push(['meta', 'sample_sessions', String(wallpaperFunnel.sampleSize)]);
         rows.push(['meta', 'click_sessions', String(wallpaperFunnel.clickSessions ?? 0)]);
         rows.push(['meta', 'auth_gate_rate_from_click_pct', authGateRate.toFixed(2)]);
-        rows.push(['meta', 'guest_allowed_rate_from_click_pct', guestAllowedRate.toFixed(2)]);
-        rows.push(['meta', 'success_rate_current_pct', currentSuccessRate.toFixed(2)]);
-        rows.push(['meta', 'success_rate_previous_pct', previousSuccessRate.toFixed(2)]);
-        rows.push(['meta', 'success_rate_delta_pp', successRateDelta.toFixed(2)]);
+        rows.push(['meta', 'tracking_version', '2']);
+        rows.push(['meta', 'daily_attribution', 'view_before_click; outcomes_until_report_end']);
+        rows.push(['meta', 'legacy_events_excluded', String(wallpaperFunnel.legacyEventCount)]);
+        rows.push(['meta', 'gated_attempts', String(wallpaperFunnel.gatedAttempts)]);
+        rows.push(['meta', 'auth_return_attempts', String(wallpaperFunnel.authReturnAttempts)]);
+        rows.push(['meta', 'gated_success_attempts', String(wallpaperFunnel.gatedSuccessAttempts)]);
+        rows.push(['meta', 'auth_return_rate_pct', wallpaperFunnel.gatedAttempts ? wallpaperFunnel.authReturnRate.toFixed(2) : '']);
+        rows.push(['meta', 'gated_recovery_rate_pct', wallpaperFunnel.gatedAttempts ? wallpaperFunnel.gatedRecoveryRate.toFixed(2) : '']);
+        rows.push(['meta', 'success_rate_current_pct', hasCurrentData ? currentSuccessRate.toFixed(2) : '']);
+        rows.push(['meta', 'success_rate_previous_pct', hasComparison ? previousSuccessRate.toFixed(2) : '']);
+        rows.push(['meta', 'success_rate_delta_pp', hasComparison ? successRateDelta.toFixed(2) : '']);
 
         rows.push(['', '', '']);
-        rows.push(['funnel', 'stage_key', 'stage_label', 'events', 'sessions', 'rate_from_view_pct', 'rate_from_prev_pct']);
+        rows.push(['funnel', 'stage_key', 'stage_label', 'events', 'sessions', 'rate_from_view_pct', 'rate_from_reference_pct', 'reference_stage']);
         wallpaperFunnel.stages.forEach((stage) => {
             rows.push([
                 'funnel',
@@ -229,18 +193,19 @@ export default function AdminAnalyticsPage() {
                 String(stage.uniqueSessions),
                 stage.rateFromView.toFixed(2),
                 stage.rateFromPrev.toFixed(2),
+                stage.referenceLabel,
             ]);
         });
 
         if (wallpaperFunnel.breakdown) {
             rows.push(['', '', '']);
-            rows.push(['breakdown', 'segment', 'download_click', 'auth_gate', 'guest_allowed', 'download_start', 'download_success', 'success_rate_from_click_pct']);
+            rows.push(['breakdown', 'segment', 'download_click', 'auth_gate', 'auth_return', 'download_start', 'download_success', 'success_rate_from_click_pct']);
             rows.push([
                 'breakdown',
                 'premium',
                 String(wallpaperFunnel.breakdown.premium.downloadClick),
                 String(wallpaperFunnel.breakdown.premium.authGate),
-                String(wallpaperFunnel.breakdown.premium.guestAllowed),
+                String(wallpaperFunnel.breakdown.premium.authReturn),
                 String(wallpaperFunnel.breakdown.premium.downloadStart),
                 String(wallpaperFunnel.breakdown.premium.downloadSuccess),
                 wallpaperFunnel.breakdown.premium.successRateFromClick.toFixed(2),
@@ -250,12 +215,16 @@ export default function AdminAnalyticsPage() {
                 'non_premium',
                 String(wallpaperFunnel.breakdown.nonPremium.downloadClick),
                 String(wallpaperFunnel.breakdown.nonPremium.authGate),
-                String(wallpaperFunnel.breakdown.nonPremium.guestAllowed),
+                String(wallpaperFunnel.breakdown.nonPremium.authReturn),
                 String(wallpaperFunnel.breakdown.nonPremium.downloadStart),
                 String(wallpaperFunnel.breakdown.nonPremium.downloadSuccess),
                 wallpaperFunnel.breakdown.nonPremium.successRateFromClick.toFixed(2),
             ]);
         }
+
+        rows.push(['daily', 'date_bangkok', 'view_sessions', 'success_sessions', 'success_rate_pct', 'rolling7_success_rate_pct', 'auth_return_rate_pct', 'gated_recovery_rate_pct']);
+        wallpaperDailyTrend.forEach(day => rows.push(['daily', day.date, String(day.pageViewSessions), String(day.downloadSuccessSessions),
+            String(day.successRateFromView), String(day.rolling7SuccessRateFromView), String(day.authReturnRate), String(day.gatedRecoveryRate)]));
 
         const csv = rows
             .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
@@ -274,30 +243,15 @@ export default function AdminAnalyticsPage() {
 
     return (
         <div className="p-6 md:p-8 space-y-8">
+            {analyticsError && <p role="alert" className="rounded-xl border border-red-500/40 bg-red-500/10 p-4 text-sm text-red-200">{analyticsError}</p>}
             {/* Header */}
             <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
                     <h1 className="text-3xl font-bold text-white mb-2 flex items-center gap-3">
-                        <div className={`rounded-xl border p-3 ${
-                            alertStatus.level === 'critical'
-                                ? 'border-rose-500/40 bg-rose-500/10'
-                                : alertStatus.level === 'warning'
-                                    ? 'border-amber-500/40 bg-amber-500/10'
-                                    : 'border-emerald-500/40 bg-emerald-500/10'
-                        }`}>
-                            <p className="text-xs text-slate-300">Automated Alert</p>
-                            <p className={`text-sm font-semibold ${
-                                alertStatus.level === 'critical'
-                                    ? 'text-rose-300'
-                                    : alertStatus.level === 'warning'
-                                        ? 'text-amber-300'
-                                        : 'text-emerald-300'
-                            }`}>
-                                {alertStatus.message}
-                            </p>
-                            <p className="text-[11px] text-slate-400 mt-1">
-                                Rolling 7d Success Rate: <span className="text-white font-semibold">{latestRolling7Rate.toFixed(2)}%</span>
-                            </p>
+                        <div className="rounded-xl border border-slate-600 bg-slate-800/60 p-3">
+                            <p className="text-xs text-slate-300">สถานะข้อมูล Funnel v2</p>
+                            <p className="text-sm font-semibold text-slate-100">{loading ? 'กำลังโหลดข้อมูล...' : measurementMessage}</p>
+                            <p className="mt-1 text-xs text-slate-300">Rolling 7d: {hasCurrentData ? `${latestRolling7Rate.toFixed(2)}%` : 'ยังไม่มีข้อมูล v2'}</p>
                         </div>
                         <BarChart3 className="text-emerald-400" size={32} />
                         Analytics
@@ -466,7 +420,7 @@ export default function AdminAnalyticsPage() {
             {/* Wallpaper Funnel */}
             <div className="bg-slate-900/50 border border-slate-700/50 rounded-2xl p-6 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <h3 className="text-lg font-bold text-white">🧭 Wallpapers Conversion Funnel</h3>
+                    <h3 className="text-lg font-bold text-white">🧭 Wallpapers Conversion Funnel · วันเกิดและราศี</h3>
                     <div className="flex items-center gap-2 flex-wrap">
                         <div className="flex bg-slate-800 rounded-lg overflow-hidden w-fit">
                             <button
@@ -491,6 +445,7 @@ export default function AdminAnalyticsPage() {
                             </button>
                         </div>
                         <button
+                            disabled={loading || !wallpaperFunnel || !!analyticsError}
                             onClick={exportFunnelCsv}
                             className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700 transition-colors"
                         >
@@ -512,34 +467,42 @@ export default function AdminAnalyticsPage() {
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                             <div className="rounded-xl border border-slate-700/50 bg-slate-800/40 p-3">
                                 <p className="text-xs text-slate-400">Current Success Rate</p>
-                                <p className="text-xl font-bold text-emerald-400">{currentSuccessRate.toFixed(2)}%</p>
-                                <p className="text-[11px] text-slate-500">Download Success / Page View</p>
+                                <p className="text-xl font-bold text-emerald-400">{hasCurrentData ? `${currentSuccessRate.toFixed(2)}%` : '—'}</p>
+                                <p className="text-[11px] text-slate-500">ส่งไฟล์ให้เบราว์เซอร์ / View sessions</p>
                             </div>
                             <div className="rounded-xl border border-slate-700/50 bg-slate-800/40 p-3">
                                 <p className="text-xs text-slate-400">Previous Success Rate</p>
-                                <p className="text-xl font-bold text-slate-100">{previousSuccessRate.toFixed(2)}%</p>
+                                <p className="text-xl font-bold text-slate-100">{hasComparison ? `${previousSuccessRate.toFixed(2)}%` : '—'}</p>
                                 <p className="text-[11px] text-slate-500">Previous {days} days</p>
                             </div>
                             <div className="rounded-xl border border-slate-700/50 bg-slate-800/40 p-3">
                                 <p className="text-xs text-slate-400">Delta</p>
                                 <p className={`text-xl font-bold ${successRateDelta >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                    {successRateDelta >= 0 ? '+' : ''}{successRateDelta.toFixed(2)} pp
+                                    {hasComparison ? `${successRateDelta >= 0 ? '+' : ''}${successRateDelta.toFixed(2)} pp` : 'ยังไม่มีช่วงเปรียบเทียบ'}
                                 </p>
-                                <p className="text-[11px] text-slate-500">Current - Previous</p>
+                                <p className="text-[11px] text-slate-500">เฉพาะช่วงที่มีข้อมูล v2 เทียบกันได้</p>
                             </div>
                         </div>
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             <div className="rounded-xl border border-slate-700/50 bg-slate-800/40 p-3">
-                                <p className="text-xs text-slate-400">Auth Gate Rate (from Download Click)</p>
-                                <p className="text-xl font-bold text-rose-400">{authGateRate.toFixed(2)}%</p>
-                                <p className="text-[11px] text-slate-500">ยิ่งต่ำยิ่งดี</p>
+                                <p className="text-xs text-slate-400">สัดส่วนที่ต้องล็อกอิน (จาก Click sessions)</p>
+                                <p className="text-xl font-bold text-sky-300">{hasCurrentData ? `${authGateRate.toFixed(2)}%` : '—'}</p>
+                                <p className="text-[11px] text-slate-500">เป็นข้อมูลสัดส่วนผู้ยังไม่ล็อกอิน ไม่ใช่ข้อผิดพลาด</p>
                             </div>
                             <div className="rounded-xl border border-slate-700/50 bg-slate-800/40 p-3">
-                                <p className="text-xs text-slate-400">Guest Allowed Rate (from Download Click)</p>
-                                <p className="text-xl font-bold text-emerald-400">{guestAllowedRate.toFixed(2)}%</p>
-                                <p className="text-[11px] text-slate-500">ยิ่งสูงยิ่งดี (สำหรับ organic test)</p>
+                                <p className="text-xs text-slate-400">กลับมาหลังล็อกอิน (จากรายการที่พบ Gate)</p>
+                                <p className="text-xl font-bold text-emerald-400">{wallpaperFunnel.gatedAttempts ? `${wallpaperFunnel.authReturnRate.toFixed(2)}%` : '—'}</p>
+                                <p className="text-[11px] text-slate-500">{wallpaperFunnel.authReturnAttempts} / {wallpaperFunnel.gatedAttempts} รายการ</p>
                             </div>
                         </div>
+                        <div className="rounded-xl border border-slate-700/50 bg-slate-800/40 p-3">
+                            <p className="text-xs text-slate-300">ดาวน์โหลดต่อสำเร็จ (จากรายการที่พบ Gate)</p>
+                            <p className="text-xl font-bold text-emerald-300">{wallpaperFunnel.gatedAttempts ? `${wallpaperFunnel.gatedRecoveryRate.toFixed(2)}%` : '—'}</p>
+                            <p className="text-xs text-slate-400">{wallpaperFunnel.gatedSuccessAttempts} / {wallpaperFunnel.gatedAttempts} รายการ</p>
+                        </div>
+                        <p className="text-sm leading-relaxed text-slate-300">เก็บ Funnel v2 ทุกเหตุการณ์ แยกข้อมูลเดิม {wallpaperFunnel.legacyEventCount.toLocaleString()} เหตุการณ์ออกจากการคำนวณ ภาพทุกภาพยังต้องเป็นสมาชิก ไม่มี Guest Download</p>
+                        <p className="text-xs leading-relaxed text-slate-400">Success หมายถึงเตรียมไฟล์และส่งให้เบราว์เซอร์แล้ว ไม่ได้ยืนยันการบันทึกลงเครื่อง อัตราแต่ละขั้นนับ session ที่เชื่อมกับขั้นอ้างอิง ส่วน Premium/Non-Premium นับรายการดาวน์โหลด</p>
+                        {wallpaperFunnel.orphanClickAttempts > 0 && <p className="text-sm text-amber-200">มี {wallpaperFunnel.orphanClickAttempts} รายการที่ไม่พบ Page View ก่อนหน้าในช่วงนี้ ไม่นำมาปนกับ Funnel ของ View sessions</p>}
                         {wallpaperFunnel.breakdown && (
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                 <div className="rounded-xl border border-slate-700/50 bg-slate-800/40 p-3">
@@ -562,10 +525,10 @@ export default function AdminAnalyticsPage() {
                                 <thead>
                                     <tr className="text-slate-400 border-b border-slate-700/50">
                                         <th className="text-left py-2 pr-3">Stage</th>
-                                        <th className="text-right py-2 pr-3">Events</th>
+                                        <th className="text-right py-2 pr-3">Events (raw)</th>
                                         <th className="text-right py-2 pr-3">Sessions</th>
                                         <th className="text-right py-2 pr-3">% From View</th>
-                                        <th className="text-right py-2">% From Prev</th>
+                                        <th className="text-right py-2">% From Reference</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -578,7 +541,7 @@ export default function AdminAnalyticsPage() {
                                             <td className="py-2 pr-3 text-right text-slate-200">{stage.events.toLocaleString()}</td>
                                             <td className="py-2 pr-3 text-right text-blue-400">{stage.uniqueSessions.toLocaleString()}</td>
                                             <td className="py-2 pr-3 text-right text-emerald-400">{stage.rateFromView.toFixed(2)}%</td>
-                                            <td className="py-2 text-right text-amber-300">{stage.rateFromPrev.toFixed(2)}%</td>
+                                            <td className="py-2 text-right text-amber-300">{stage.rateFromPrev.toFixed(2)}%<p className="text-[11px] text-slate-400">{stage.referenceLabel}</p></td>
                                         </tr>
                                     ))}
                                 </tbody>
@@ -586,7 +549,8 @@ export default function AdminAnalyticsPage() {
                         </div>
 
                         <div className="pt-2 space-y-2">
-                            <h4 className="text-sm font-semibold text-slate-200">Daily Conversion Trend (Rolling 7d)</h4>
+                            <h4 className="text-sm font-semibold text-slate-200">Daily Conversion Trend (Rolling 7d · Asia/Bangkok)</h4>
+                            <p className="text-xs leading-relaxed text-slate-400">จัดรายการตามวันที่ชมหน้าก่อนกดดาวน์โหลด ผลลัพธ์สะสมถึงเวลาที่ออกรายงาน รวมการกลับมาหลังล็อกอินข้ามวัน</p>
                             {wallpaperDailyTrend.length === 0 ? (
                                 <p className="text-xs text-slate-500">ยังไม่มีข้อมูลรายวันของ wallpapers</p>
                             ) : (
@@ -595,7 +559,7 @@ export default function AdminAnalyticsPage() {
                                         <thead>
                                             <tr className="text-slate-400 border-b border-slate-700/50">
                                                 <th className="text-left py-2 pr-3">Date</th>
-                                                <th className="text-right py-2 pr-3">Page Views</th>
+                                                <th className="text-right py-2 pr-3">View sessions</th>
                                                 <th className="text-right py-2 pr-3">Success Rate</th>
                                                 <th className="text-right py-2 pr-3">Rolling 7d</th>
                                                 <th className="text-right py-2 pr-3">Premium %</th>

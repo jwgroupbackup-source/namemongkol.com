@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AlertCircle, CheckCircle2, Eye, EyeOff, Loader2, Lock, ShieldCheck } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
+import { authPagePath, safeAuthRedirect } from '@/lib/authRedirect';
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -13,6 +14,8 @@ type VerificationState = 'verifying' | 'ready' | 'invalid';
 export default function UpdatePasswordClientPage() {
     const router = useRouter();
     const searchParams = useSearchParams();
+    const redirect = safeAuthRedirect(searchParams.get('redirect'));
+    const loginPath = `${authPagePath('/login', redirect)}&reset=success`;
 
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -134,7 +137,7 @@ export default function UpdatePasswordClientPage() {
 
             setSuccessMessage('ตั้งรหัสผ่านใหม่สำเร็จ กำลังพากลับไปหน้าเข้าสู่ระบบ...');
             setTimeout(() => {
-                router.push('/login?reset=success');
+                router.replace(loginPath);
             }, 1200);
         } catch (err: unknown) {
             setError((err as Error).message || 'ไม่สามารถตั้งรหัสผ่านใหม่ได้ กรุณาลองอีกครั้ง');
@@ -178,7 +181,7 @@ export default function UpdatePasswordClientPage() {
                                 <span>{error || 'ลิงก์รีเซ็ตรหัสผ่านไม่ถูกต้องหรือหมดอายุ'}</span>
                             </div>
                             <Link prefetch={false}
-                                href="/login"
+                                href={authPagePath('/login', redirect)}
                                 className="block w-full py-3 px-4 text-center bg-white/10 hover:bg-white/20 text-white font-medium rounded-xl transition-all"
                             >
                                 กลับไปหน้าเข้าสู่ระบบ

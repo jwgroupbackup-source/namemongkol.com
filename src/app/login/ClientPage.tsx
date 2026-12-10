@@ -6,6 +6,8 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Mail, Lock, ArrowRight, Facebook, Eye, EyeOff, Loader2, AlertCircle, Clock, CheckCircle } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
 import { trackEvent } from '@/lib/analytics';
+import { authPagePath, isWallpaperRedirect, safeAuthRedirect } from '@/lib/authRedirect';
+import WallpaperAuthContext from '@/components/WallpaperAuthContext';
 
 // Rate limit error interface
 interface RateLimitError {
@@ -32,9 +34,13 @@ export default function LoginClientPage() {
     const isPasswordResetSuccess = searchParams.get('reset') === 'success';
 
     const getSafeRedirectPath = useCallback((): string => {
-        const candidate = searchParams.get('redirect') || '/';
-        if (!candidate.startsWith('/') || candidate.startsWith('//')) return '/';
-        return candidate;
+        return safeAuthRedirect(searchParams.get('redirect'));
+    }, [searchParams]);
+
+    const isWallpaperFlow = isWallpaperRedirect(getSafeRedirectPath());
+
+    useEffect(() => {
+        if (searchParams.get('error')) setError('เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง ภาพที่เลือกยังอยู่');
     }, [searchParams]);
 
     const isBulkRedirect = getSafeRedirectPath().startsWith('/name-analysis');
@@ -110,11 +116,12 @@ export default function LoginClientPage() {
 
             // Success - Set session from API response
             if (data.session) {
-                await supabase.auth.setSession(data.session);
-            }
+                const { error } = await supabase.auth.setSession(data.session);
+                if (error) throw error;
+            } else { throw new Error('ไม่พบ session หลังเข้าสู่ระบบ'); }
 
+            router.replace(getSafeRedirectPath());
             router.refresh();
-            router.push(getSafeRedirectPath());
 
         } catch (err: unknown) {
             console.error('Login error:', err);
@@ -162,17 +169,76 @@ export default function LoginClientPage() {
         }
     };
 
+    const agreement = (
+        <div className="p-3 bg-amber-500/5 border border-amber-500/10 rounded-xl">
+            <label className="flex items-start gap-3 cursor-pointer group">
+                <div className="relative flex items-center">
+                    <input
+                        type="checkbox"
+                        checked={isAgreed}
+                        onChange={(e) => setIsAgreed(e.target.checked)}
+                        className="peer sr-only"
+                        disabled={isLoading}
+                    />
+                    <div className="w-5 h-5 border-2 border-slate-500 rounded bg-transparent peer-checked:bg-amber-500 peer-checked:border-amber-500 transition-all"></div>
+                    <svg className="absolute w-3.5 h-3.5 text-slate-900 pointer-events-none opacity-0 peer-checked:opacity-100 left-0.5 top-0.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
+                        <polyline points="20 6 9 17 4 12"></polyline>
+                    </svg>
+                </div>
+                <span className="text-xs text-slate-400 pt-0.5 leading-relaxed">
+                    ฉันได้อ่านและยอมรับ <Link prefetch={false} href="/privacy" className="text-amber-400 hover:underline">นโยบายความเป็นส่วนตัว</Link> และ <Link prefetch={false} href="/terms" className="text-amber-400 hover:underline">ข้อตกลงการใช้งาน</Link> ของ NameMongkol
+                </span>
+            </label>
+        </div>
+    );
+    const googleLogin = (
+        <button
+            type="button"
+            onClick={handleGoogleLogin}
+            data-track="login.social.google"
+            className="w-full py-3 px-4 bg-white text-slate-900 font-medium rounded-xl hover:bg-slate-100 active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:grayscale disabled:cursor-not-allowed"
+            disabled={isLoading || !isAgreed}
+        >
+            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M23.52 12.29C23.52 11.43 23.44 10.71 23.3 10.05H12V14.53H18.57C18.3 16.08 17.38 17.5 15.93 18.53V21.75H19.75C21.99 19.66 23.52 16.47 23.52 12.29Z" fill="#4285F4" />
+                <path d="M12 24C15.24 24 17.96 22.92 19.98 21.05L16.2 17.7C15.09 18.45 13.67 18.9 12 18.9C8.84 18.9 6.16 16.71 5.2 13.8L1.35 16.79C3.36 20.9 7.42 24 12 24Z" fill="#34A853" />
+                <path d="M5.21 13.8C4.95 12.98 4.79 12.11 4.79 11.99C4.79 11.1 4.93 10.23 5.19 9.4L1.35 6.42C0.49 8.13 0 10.02 0 11.99C0 14.12 0.53 16.14 1.48 17.97L5.21 13.8Z" fill="#FBBC05" />
+                <path d="M12 5.1C14.33 5.1 15.91 6.11 16.8 6.96L20.08 3.73C18.06 1.84 15.34 0 12 0C7.42 0 3.36 3.1 1.35 7.21L5.2 10.2C6.16 7.28 8.84 5.1 12 5.1Z" fill="#EA4335" />
+            </svg>
+            <span>ดำเนินการต่อด้วย Google</span>
+        </button>
+    );
+    const facebookLogin = (
+        <button
+            type="button"
+            onClick={handleFacebookLogin}
+            data-track="login.social.facebook"
+            className="w-full py-3 px-4 bg-[#1877F2] hover:bg-[#166fe5] text-white font-medium rounded-xl active:scale-[0.98] transition-all flex items-center justify-center gap-3 disabled:opacity-50 disabled:grayscale disabled:cursor-not-allowed"
+            disabled={isLoading || !isAgreed}
+        >
+            <div className="bg-white rounded-full p-0.5">
+                <Facebook className="w-5 h-5 text-[#1877F2] fill-current" />
+            </div>
+            <span>ดำเนินการต่อด้วย Facebook</span>
+        </button>
+    );
+    const socialLogin = <div className="space-y-3">
+        <p className="text-center text-sm text-slate-300">{isWallpaperFlow ? 'เลือกวิธีเข้าสู่ระบบหรือสมัครสมาชิก' : 'หรือเข้าสู่ระบบด้วย'}</p>
+        {isWallpaperFlow ? <>{googleLogin}{facebookLogin}</> : <>{facebookLogin}{googleLogin}</>}
+    </div>;
+
     return (
         <div className="site-grid-surface min-h-screen font-sans text-[#1a1a3e] selection:bg-amber-500 selection:text-white relative overflow-hidden flex items-center justify-center px-4 pt-24 pb-28 md:py-8">
             <div className="relative z-10 w-full max-w-md">
                 <div className="rounded-2xl border border-[#d7b16a]/25 bg-[#0f172a] p-8 shadow-[0_24px_70px_rgba(15,23,42,0.20)]">
                     <div className="text-center mb-8">
                         <h1 className="text-3xl font-bold text-slate-50 mb-2">
-                            เข้าสู่ระบบ
+                            {isWallpaperFlow ? 'เข้าสู่ระบบเพื่อดาวน์โหลด' : 'เข้าสู่ระบบ'}
                         </h1>
                         <p className="text-slate-400 text-sm">
                             ยินดีต้อนรับกลับเข้าสู่ระบบ
                         </p>
+                        {isWallpaperFlow && <WallpaperAuthContext redirect={getSafeRedirectPath()} page="login" />}
                         {isBulkRedirect && (
                             <p className="mt-3 text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
                                 เข้าสู่ระบบเพื่อใช้งานวิเคราะห์หลายชื่อแบบพรีเมียม (ใช้เครดิตตามจำนวนชื่อ)
@@ -181,7 +247,7 @@ export default function LoginClientPage() {
                     </div>
 
                     {/* Value Proposition */}
-                    <div className="mb-6 grid grid-cols-2 gap-2">
+                    {!isWallpaperFlow && <div className="mb-6 grid grid-cols-2 gap-2">
                         {[
                             { emoji: '🎁', text: 'รับฟรี 30 เครดิต' },
                             { emoji: '💾', text: 'บันทึกผลย้อนหลัง' },
@@ -193,7 +259,7 @@ export default function LoginClientPage() {
                                 <span className="text-[11px] text-slate-300 font-medium">{item.text}</span>
                             </div>
                         ))}
-                    </div>
+                    </div>}
 
                     {error && (
                         <div className="mb-6 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-200 text-sm flex items-start gap-2">
@@ -222,6 +288,8 @@ export default function LoginClientPage() {
                         </div>
                     )}
 
+                    {isWallpaperFlow && <div className="mb-6 space-y-3">{agreement}{socialLogin}</div>}
+
                     <form onSubmit={handleSubmit} className="space-y-4">
                         <div className="space-y-1">
                             <label className="text-sm font-medium text-slate-300 ml-1">อีเมล</label>
@@ -231,6 +299,7 @@ export default function LoginClientPage() {
                                 </div>
                                 <input
                                     type="email"
+                                    autoComplete="email"
                                     value={email}
                                     onChange={(e) => setEmail(e.target.value)}
                                     className="block w-full pl-11 pr-4 py-3 bg-black/20 border border-white/10 rounded-xl text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-transparent transition-all disabled:opacity-50 disabled:cursor-not-allowed"
@@ -249,6 +318,7 @@ export default function LoginClientPage() {
                                 </div>
                                 <input
                                     type={showPassword ? 'text' : 'password'}
+                                    autoComplete="current-password"
                                     value={password}
                                     onChange={(e) => setPassword(e.target.value)}
                                     className="block w-full pl-11 pr-12 py-3 bg-black/20 border border-white/10 rounded-xl text-slate-100 placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-amber-500/50 focus:border-transparent transition-all disabled:opacity-50 disabled:cursor-not-allowed"
@@ -287,27 +357,7 @@ export default function LoginClientPage() {
                             </button>
                         </div>
 
-                        {/* Agreement Checkbox */}
-                        <div className="p-3 bg-amber-500/5 border border-amber-500/10 rounded-xl">
-                            <label className="flex items-start gap-3 cursor-pointer group">
-                                <div className="relative flex items-center">
-                                    <input
-                                        type="checkbox"
-                                        checked={isAgreed}
-                                        onChange={(e) => setIsAgreed(e.target.checked)}
-                                        className="peer sr-only"
-                                        disabled={isLoading}
-                                    />
-                                    <div className="w-5 h-5 border-2 border-slate-500 rounded bg-transparent peer-checked:bg-amber-500 peer-checked:border-amber-500 transition-all"></div>
-                                    <svg className="absolute w-3.5 h-3.5 text-slate-900 pointer-events-none opacity-0 peer-checked:opacity-100 left-0.5 top-0.5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round">
-                                        <polyline points="20 6 9 17 4 12"></polyline>
-                                    </svg>
-                                </div>
-                                <span className="text-xs text-slate-400 pt-0.5 leading-relaxed">
-                                    ฉันได้อ่านและยอมรับ <Link prefetch={false} href="/privacy" className="text-amber-400 hover:underline">นโยบายความเป็นส่วนตัว</Link> และ <Link prefetch={false} href="/terms" className="text-amber-400 hover:underline">ข้อตกลงการใช้งาน</Link> ของ NameMongkol
-                                </span>
-                            </label>
-                        </div>
+                        {!isWallpaperFlow && agreement}
 
                         <button
                             type="submit"
@@ -329,48 +379,11 @@ export default function LoginClientPage() {
                         </button>
                     </form>
 
-                    <div className="relative my-8">
-                        <div className="absolute inset-0 flex items-center">
-                            <div className="w-full border-t border-white/10"></div>
-                        </div>
-                        <div className="relative flex justify-center text-sm">
-                            <span className="px-4 text-slate-500 bg-[#0f172a]/50 backdrop-blur-sm">หรือเข้าสู่ระบบด้วย</span>
-                        </div>
-                    </div>
-
-                    <div className="space-y-3">
-                        <button
-                            type="button"
-                            onClick={handleFacebookLogin}
-                            data-track="login.social.facebook"
-                            className="w-full py-3 px-4 bg-[#1877F2] hover:bg-[#166fe5] text-white font-medium rounded-xl active:scale-[0.98] transition-all flex items-center justify-center gap-3 disabled:opacity-50 disabled:grayscale disabled:cursor-not-allowed"
-                            disabled={isLoading || !isAgreed}
-                        >
-                            <div className="bg-white rounded-full p-0.5">
-                                <Facebook className="w-5 h-5 text-[#1877F2] fill-current" />
-                            </div>
-                            <span>ดำเนินการต่อด้วย Facebook</span>
-                        </button>
-                        <button
-                            type="button"
-                            onClick={handleGoogleLogin}
-                            data-track="login.social.google"
-                            className="w-full py-3 px-4 bg-white text-slate-900 font-medium rounded-xl hover:bg-slate-100 active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:grayscale disabled:cursor-not-allowed"
-                            disabled={isLoading || !isAgreed}
-                        >
-                            <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                                <path d="M23.52 12.29C23.52 11.43 23.44 10.71 23.3 10.05H12V14.53H18.57C18.3 16.08 17.38 17.5 15.93 18.53V21.75H19.75C21.99 19.66 23.52 16.47 23.52 12.29Z" fill="#4285F4" />
-                                <path d="M12 24C15.24 24 17.96 22.92 19.98 21.05L16.2 17.7C15.09 18.45 13.67 18.9 12 18.9C8.84 18.9 6.16 16.71 5.2 13.8L1.35 16.79C3.36 20.9 7.42 24 12 24Z" fill="#34A853" />
-                                <path d="M5.21 13.8C4.95 12.98 4.79 12.11 4.79 11.99C4.79 11.1 4.93 10.23 5.19 9.4L1.35 6.42C0.49 8.13 0 10.02 0 11.99C0 14.12 0.53 16.14 1.48 17.97L5.21 13.8Z" fill="#FBBC05" />
-                                <path d="M12 5.1C14.33 5.1 15.91 6.11 16.8 6.96L20.08 3.73C18.06 1.84 15.34 0 12 0C7.42 0 3.36 3.1 1.35 7.21L5.2 10.2C6.16 7.28 8.84 5.1 12 5.1Z" fill="#EA4335" />
-                            </svg>
-                            <span>ดำเนินการต่อด้วย Google</span>
-                        </button>
-                    </div>
+                    {!isWallpaperFlow && <div className="mt-8">{socialLogin}</div>}
 
                     <div className="mt-8 text-center text-sm text-slate-400">
                         ยังไม่มีบัญชีใช่ไหม?{' '}
-                        <Link prefetch={false} href="/register" className={`text-amber-400 hover:text-amber-300 font-medium transition-colors ${isLoading ? 'pointer-events-none opacity-50' : ''}`}>
+                        <Link prefetch={false} href={authPagePath('/register', getSafeRedirectPath())} className={`text-amber-400 hover:text-amber-300 font-medium transition-colors ${isLoading ? 'pointer-events-none opacity-50' : ''}`}>
                             สมัครสมาชิก
                         </Link>
                     </div>
@@ -379,13 +392,13 @@ export default function LoginClientPage() {
 
             {/* Forgot Password Modal */}
             {showForgotPassword && (
-                <ForgotPasswordModal onClose={() => setShowForgotPassword(false)} />
+                <ForgotPasswordModal redirect={getSafeRedirectPath()} onClose={() => setShowForgotPassword(false)} />
             )}
         </div>
     );
 }
 
-function ForgotPasswordModal({ onClose }: { onClose: () => void }) {
+function ForgotPasswordModal({ onClose, redirect }: { onClose: () => void; redirect: string }) {
     const [email, setEmail] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [isSent, setIsSent] = useState(false);
@@ -398,7 +411,7 @@ function ForgotPasswordModal({ onClose }: { onClose: () => void }) {
 
         try {
             const { error } = await supabase.auth.resetPasswordForEmail(email, {
-                redirectTo: `${window.location.origin}/auth/update-password`,
+                redirectTo: `${window.location.origin}/auth/update-password?${new URLSearchParams({ redirect })}`,
             });
             if (error) throw error;
             setIsSent(true);

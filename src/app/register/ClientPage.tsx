@@ -2,12 +2,17 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Mail, Lock, User, ArrowRight, Facebook, Eye, EyeOff, Loader2, KeyRound, CheckCircle } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
+import { authPagePath, isWallpaperRedirect, safeAuthRedirect } from '@/lib/authRedirect';
+import WallpaperAuthContext from '@/components/WallpaperAuthContext';
 
 export default function RegisterClientPage() {
     const router = useRouter();
+    const searchParams = useSearchParams();
+    const redirect = safeAuthRedirect(searchParams.get('redirect'));
+    const isWallpaperFlow = isWallpaperRedirect(redirect);
     const [formData, setFormData] = useState({
         name: '',
         email: '',
@@ -48,6 +53,7 @@ export default function RegisterClientPage() {
                 email: formData.email,
                 password: formData.password,
                 options: {
+                    emailRedirectTo: `${window.location.origin}/auth/callback?${new URLSearchParams({ next: redirect })}`,
                     data: {
                         name: formData.name,
                     },
@@ -61,7 +67,8 @@ export default function RegisterClientPage() {
                 setSuccessMessage('สมัครสมาชิกสำเร็จ! กำลังเข้าสู่ระบบ...');
                 router.refresh();
                 setTimeout(() => {
-                    router.push('/');
+                    router.replace(redirect);
+                    router.refresh();
                 }, 1500);
             } else {
                 // Email Confirm enabled -> Show OTP Input
@@ -95,12 +102,14 @@ export default function RegisterClientPage() {
             });
 
             if (error) throw error;
+            if (!data.session) throw new Error('ยังยืนยันสมาชิกไม่สำเร็จ กรุณาลองใหม่');
 
             setSuccessMessage('ยืนยันตัวตนสำเร็จ! กำลังเข้าสู่ระบบ...');
 
-            // Redirect to dashboard or home after short delay
+            // Keep the original destination after OTP verification.
             setTimeout(() => {
-                router.push('/');
+                router.replace(redirect);
+                router.refresh();
             }, 1500);
 
         } catch (error: unknown) {
@@ -121,6 +130,7 @@ export default function RegisterClientPage() {
             const { error } = await supabase.auth.resend({
                 type: 'signup',
                 email: formData.email,
+                options: { emailRedirectTo: `${window.location.origin}/auth/callback?${new URLSearchParams({ next: redirect })}` },
             });
 
             if (error) throw error;
@@ -139,7 +149,7 @@ export default function RegisterClientPage() {
             const { error } = await supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
-                    redirectTo: `${window.location.origin}/auth/callback`,
+                    redirectTo: `${window.location.origin}/auth/callback?${new URLSearchParams({ next: redirect })}`,
                 },
             });
             if (error) throw error;
@@ -157,7 +167,7 @@ export default function RegisterClientPage() {
             const { error } = await supabase.auth.signInWithOAuth({
                 provider: 'facebook',
                 options: {
-                    redirectTo: `${window.location.origin}/auth/callback`,
+                    redirectTo: `${window.location.origin}/auth/callback?${new URLSearchParams({ next: redirect })}`,
                 },
             });
             if (error) throw error;
@@ -205,6 +215,8 @@ export default function RegisterClientPage() {
                             ))}
                         </div>
                     )}
+
+                    {isWallpaperFlow && <div className="mb-6"><WallpaperAuthContext redirect={redirect} page="register" /></div>}
 
                     {/* Alerts */}
                     {error && (
@@ -433,7 +445,7 @@ export default function RegisterClientPage() {
 
                             <div className="mt-8 text-center text-sm text-slate-400">
                                 มีบัญชีอยู่แล้ว?{' '}
-                                <Link prefetch={false} href="/login" className={`text-amber-400 hover:text-amber-300 font-medium transition-colors ${isLoading ? 'pointer-events-none opacity-50' : ''}`}>
+                                <Link prefetch={false} href={authPagePath('/login', redirect)} className={`text-amber-400 hover:text-amber-300 font-medium transition-colors ${isLoading ? 'pointer-events-none opacity-50' : ''}`}>
                                     เข้าสู่ระบบ
                                 </Link>
                             </div>

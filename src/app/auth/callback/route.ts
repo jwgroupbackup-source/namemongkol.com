@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { authPagePath, safeAuthRedirect } from '@/lib/authRedirect';
 
 export async function GET(request: Request) {
     const { searchParams, origin } = new URL(request.url);
     const code = searchParams.get('code');
-    const next = searchParams.get('next') ?? '/';
+    const next = safeAuthRedirect(searchParams.get('next'));
 
     if (code) {
         const cookieStore = await cookies();
@@ -40,5 +41,7 @@ export async function GET(request: Request) {
     }
 
     // Return the user to an error page with instructions
-    return NextResponse.redirect(`${origin}/login?error=Could not authenticate user`);
+    const login = new URL(authPagePath('/login', next), origin);
+    login.searchParams.set('error', 'authentication_failed');
+    return NextResponse.redirect(login);
 }

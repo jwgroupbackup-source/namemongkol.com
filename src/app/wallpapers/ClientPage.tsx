@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, Suspense, useEffect, useCallback, startTransition } from 'react';
+import React, { useState, Suspense, useEffect, useCallback, useRef, startTransition } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -8,6 +8,11 @@ import { Download, Sparkles, Lock, Palette, ImageIcon, Crown, Sun, Star, Share2,
 // Replaced framer-motion with CSS transitions for better PageSpeed (saves ~35KB gzipped)
 import { supabase } from '@/utils/supabase';
 import { trackEvent } from '@/lib/analytics';
+import { authPagePath } from '@/lib/authRedirect';
+import { consumeWallpaperIntent, intentMetadata, readWallpaperIntent, saveWallpaperIntent, wallpaperReturnPath, wallpaperTrafficSource, WALLPAPER_RESUME_PARAM, type WallpaperDownloadIntent } from '@/lib/wallpaperDownloadIntent';
+import { prepareWallpaperFile } from '@/lib/wallpaperFile';
+import { runWallpaperDownload } from '@/lib/wallpaperDownloadFlow';
+import { WallpaperTimeoutError, withWallpaperTimeout } from '@/lib/wallpaperRequest';
 import dynamic from 'next/dynamic';
 
 import { Wallpaper } from '@/types';
@@ -15,7 +20,7 @@ import HorseWallpaperCollection from './HorseWallpaperCollection';
 
 const WallpaperDetailPanel = dynamic(() => import('./WallpaperDetailPanel'), { ssr: false });
 
-// Preload SweetAlert2 on idle so it's ready when user clicks download
+// Load SweetAlert2 only when a paid download needs confirmation.
 let swalPromise: Promise<typeof import('sweetalert2')> | null = null;
 function preloadSwal() {
     if (!swalPromise) {
@@ -23,22 +28,10 @@ function preloadSwal() {
     }
     return swalPromise;
 }
-if (typeof window !== 'undefined') {
-    // Start preloading after hydration is complete
-    const schedulePreload = typeof requestIdleCallback === 'function'
-        ? requestIdleCallback
-        : (cb: () => void) => setTimeout(cb, 2000);
-    schedulePreload(() => preloadSwal());
-}
 
-// Idle-safe analytics helper to avoid blocking interaction handlers
-function trackIdle(event: string, data?: Record<string, unknown>) {
-    const doTrack = () => trackEvent(event, data);
-    if (typeof requestIdleCallback === 'function') {
-        requestIdleCallback(doTrack);
-    } else {
-        setTimeout(doTrack, 0);
-    }
+// Queue funnel events immediately so navigation cannot discard an idle callback.
+function trackIdle(event: string, data?: { metadata?: Record<string, unknown> }) {
+    void trackEvent(event, data);
 }
 
 // Dynamic import for CustomWallpaperGenerator (standalone version)
@@ -59,7 +52,6 @@ import {
     ZODIAC_WALLPAPERS,
     DAYS,
     DAY_COLORS,
-    DAY_LABELS,
     ZODIAC_SIGNS,
     getWallpaperCost,
     buildWallpaperAlt,
@@ -99,7 +91,29 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
     const [showCopied, setShowCopied] = useState(false);
     const [downloadingId, setDownloadingId] = useState<number | null>(null);
     const [downloadStep, setDownloadStep] = useState<string>('');
-    const [trafficSource, setTrafficSource] = useState<string>('unknown');
+    const [trafficSource, setTrafficSource] = useState<string | null>(null);
+    const [authStatus, setAuthStatus] = useState<'loading' | 'member' | 'guest' | 'error'>('loading');
+    const [downloadError, setDownloadError] = useState('');
+    const [preparedFile, setPreparedFile] = useState<{ wallpaperId: number; url: string; filename: string; metadata: Record<string, unknown> } | null>(null);
+    const downloadLock = useRef(false);
+    const preparedUrl = useRef<string | null>(null);
+    const deliveredAttempts = useRef(new Set<string>());
+    const resumedAttempt = useRef<string | null>(null);
+
+    useEffect(() => {
+        let active = true;
+        const applySession = (session: { user: { is_anonymous?: boolean } } | null) => {
+            if (active) setAuthStatus(session?.user && !session.user.is_anonymous ? 'member' : 'guest');
+        };
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => applySession(session));
+        void withWallpaperTimeout(() => supabase.auth.getSession(), 10_000).then(({ data, error }) => {
+            if (error) throw error;
+            applySession(data.session);
+        }).catch(() => { if (active) setAuthStatus('error'); });
+        return () => { active = false; subscription.unsubscribe(); };
+    }, []);
+
+    useEffect(() => () => { if (preparedUrl.current) URL.revokeObjectURL(preparedUrl.current); }, []);
 
     useEffect(() => {
         setSelectedCategory(propCategory || (searchParams.get('collection') === 'horses' ? 'horses' : searchParams.get('zodiac') ? 'zodiac' : 'day'));
@@ -109,10 +123,10 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
     useEffect(() => {
         const fetchWallpapers = async () => {
             try {
-                const { data, error } = await supabase
+                const { data, error } = await withWallpaperTimeout(signal => supabase
                     .from('wallpapers')
                     .select('*')
-                    .order('id', { ascending: true });
+                    .order('id', { ascending: true }).abortSignal(signal), 10_000);
 
                 if (error) {
                     console.error('Error fetching wallpapers:', error);
@@ -138,55 +152,43 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
     const wallpaperId = searchParams.get('id');
     useEffect(() => {
         if (wallpaperId && wallpapers.length > 0) {
-            const wp = wallpapers.find(w => w.id === Number(wallpaperId));
+            const wp = [...zodiacWallpapers, ...wallpapers].find(w => w.id === Number(wallpaperId));
             if (wp) setSelectedWallpaper(wp);
         }
-    }, [wallpaperId, wallpapers]);
+    }, [wallpaperId, wallpapers, zodiacWallpapers]);
 
     useEffect(() => {
-        setTrafficSource(classifyTrafficSource(searchParams));
-    }, [searchParams]);
-
-    useEffect(() => {
-        trackIdle('wallpapers.page.view', {
-            metadata: {
-                traffic_source: trafficSource,
-            },
-        });
-    }, [trafficSource]);
-
+        const source = wallpaperTrafficSource(() => classifyTrafficSource(searchParams));
+        setTrafficSource(source);
+        if (activeTab === 'collection' && selectedCategory !== 'horses') {
+            trackIdle('wallpapers.page.view', { metadata: { traffic_source: source, category: selectedCategory } });
+        }
+    }, [searchParams, activeTab, selectedCategory]);
 
     // Reusable function to fetch user credits from DB
-    const fetchUserCredits = useCallback(async () => {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session?.user) {
-            const { data } = await supabase
-                .from('user_profiles')
-                .select('credits, welcome_credits, welcome_credits_granted_at')
-                .eq('id', session.user.id)
-                .maybeSingle();
-            if (data) {
-                let total = data.credits ?? 0;
-                if (data.welcome_credits && data.welcome_credits > 0 && data.welcome_credits_granted_at) {
-                    const grantedAt = new Date(data.welcome_credits_granted_at).getTime();
-                    if (Date.now() < grantedAt + 30 * 24 * 60 * 60 * 1000) {
-                        total += data.welcome_credits;
-                    }
-                }
-                setUserCredits(total);
-            }
-        }
+    const fetchUserCredits = useCallback(async (): Promise<number | null> => {
+        const { data: { session }, error: authError } = await supabase.auth.getSession();
+        if (authError) throw authError;
+        if (!session?.user || session.user.is_anonymous) { setUserCredits(null); return null; }
+        const { data, error } = await supabase.from('user_profiles')
+            .select('credits, welcome_credits, welcome_credits_granted_at').eq('id', session.user.id).maybeSingle();
+        if (error || !data) throw new Error('ตรวจสอบเครดิตไม่สำเร็จ กรุณาลองใหม่');
+        let total = data.credits ?? 0;
+        if (data.welcome_credits > 0 && data.welcome_credits_granted_at
+            && Date.now() < new Date(data.welcome_credits_granted_at).getTime() + 30 * 86_400_000) total += data.welcome_credits;
+        setUserCredits(total);
+        return total;
     }, []);
 
     // Fetch credits on mount
     useEffect(() => {
-        fetchUserCredits();
+        void fetchUserCredits().catch(() => { setUserCredits(null); });
     }, [fetchUserCredits]);
 
     // Listen for force_credits_update events (from other components / tabs)
     useEffect(() => {
         const handleCreditUpdate = () => {
-            fetchUserCredits();
+            void fetchUserCredits().catch(() => { setUserCredits(null); });
         };
         window.addEventListener('force_credits_update', handleCreditUpdate);
         return () => {
@@ -288,7 +290,7 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
         });
     }, [router]);
 
-    const updateLocalDownloads = (wallpaper: Wallpaper, newCount?: number) => {
+    const updateLocalDownloads = useCallback((wallpaper: Wallpaper, newCount?: number) => {
         const updater = (item: Wallpaper) =>
             item.id === wallpaper.id
                 ? { ...item, downloads: newCount ?? item.downloads + 1 }
@@ -306,248 +308,141 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
                 ? { ...prev, downloads: newCount ?? prev.downloads + 1 }
                 : prev
         );
-    };
+    }, []);
 
-    const handleDownload = async (wallpaper: Wallpaper) => {
-        trackIdle('wallpapers.detail.download_click', {
-            metadata: {
-                wallpaper_id: wallpaper.id,
-                premium: wallpaper.premium,
-                traffic_source: trafficSource,
-            },
-        });
-
-        // Use preloaded SweetAlert2 (already cached from idle preload)
-        const Swal = (await preloadSwal()).default;
-
-        // 1. Check Auth
+    const handleDownload = useCallback(async (wallpaper: Wallpaper, resumed?: WallpaperDownloadIntent) => {
+        if (downloadLock.current) return;
+        downloadLock.current = true;
         setDownloadingId(wallpaper.id);
-        setDownloadStep('กำลังตรวจสอบสิทธิ์...');
-        const { data: { session } } = await supabase.auth.getSession();
-
-        if (!session) {
-            trackIdle('wallpapers.download.auth_gate', {
-                metadata: {
-                    wallpaper_id: wallpaper.id,
-                    premium: wallpaper.premium,
-                    traffic_source: trafficSource,
-                },
-            });
-
-            setDownloadingId(null);
-            setDownloadStep('');
-            Swal.fire({
-                title: 'กรุณาเข้าสู่ระบบ',
-                text: 'ท่านต้องเข้าสู่ระบบก่อนจึงจะสามารถดาวน์โหลดวอลเปเปอร์มงคลได้',
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonColor: '#f59e0b',
-                cancelButtonColor: '#d33',
-                confirmButtonText: 'เข้าสู่ระบบ',
-                cancelButtonText: 'ยกเลิก',
-                background: '#1e293b',
-                color: '#fff'
-            }).then((result) => {
-                if (result.isConfirmed) {
-                    trackIdle('wallpapers.download.login_click', {
-                        metadata: {
-                            wallpaper_id: wallpaper.id,
-                            premium: wallpaper.premium,
-                            traffic_source: trafficSource,
-                        },
-                    });
-                    const returnPath = `${window.location.pathname}${window.location.search}`;
-                    router.push(`/login?redirect=${encodeURIComponent(returnPath)}`);
+        setDownloadError('');
+        setDownloadStep('กำลังตรวจสอบสมาชิก...');
+        const attemptId = resumed?.attemptId ?? crypto.randomUUID();
+        const intent: WallpaperDownloadIntent = resumed ?? {
+            attemptId, wallpaperId: wallpaper.id, wallpaperName: wallpaper.name.slice(0, 200), premium: wallpaper.premium,
+            returnPath: wallpaperReturnPath(window.location.pathname, window.location.search, wallpaper.id, attemptId),
+            trafficSource: trafficSource ?? wallpaperTrafficSource(() => classifyTrafficSource(searchParams)), createdAt: Date.now(),
+        };
+        // Use the current catalog for pricing; saved intents are navigation context only.
+        const metadata = { ...intentMetadata(intent), premium: wallpaper.premium };
+        if (!resumed) trackIdle('wallpapers.detail.download_click', { metadata });
+        try {
+            const { data: { session }, error } = await withWallpaperTimeout(() => supabase.auth.getSession(), 10_000);
+            if (error) throw new Error('ตรวจสอบสมาชิกไม่สำเร็จ กรุณาลองใหม่');
+            if (!session?.user || session.user.is_anonymous) {
+                setAuthStatus('guest');
+                trackIdle('wallpapers.download.auth_gate', { metadata });
+                saveWallpaperIntent(intent);
+                trackIdle('wallpapers.download.login_click', { metadata });
+                router.push(authPagePath('/login', intent.returnPath));
+                return;
+            }
+            setAuthStatus('member');
+            if (resumed) trackIdle('wallpapers.download.resume', { metadata });
+            const confirmPremium = async () => {
+                const Swal = (await preloadSwal()).default;
+                const cost = getWallpaperCost(wallpaper);
+                const balance = await withWallpaperTimeout(() => fetchUserCredits(), 10_000);
+                if (balance === null) throw new Error('ตรวจสอบเครดิตไม่สำเร็จ กรุณาลองใหม่');
+                if (balance < cost) {
+                    const result = await Swal.fire({ title: 'เครดิตไม่เพียงพอ', text: `ภาพนี้ใช้ ${cost} เครดิต (คุณมี ${balance})`,
+                        icon: 'info', showCancelButton: true, confirmButtonText: 'เติมเครดิต', cancelButtonText: 'กลับไปเลือกภาพ',
+                        confirmButtonColor: '#c9933a', background: '#0f172a', color: '#f8fafc' });
+                    if (result.isConfirmed) router.push('/topup');
+                    return false;
                 }
-            });
-            return;
-        }
-
-        // 2. Handle Premium Logic
-        if (wallpaper.premium) {
-            const COST = getWallpaperCost(wallpaper);
-
-            // Check balance
-            if (userCredits === null || userCredits < COST) {
-                Swal.fire({
-                    title: 'เครดิตไม่เพียงพอ',
-                    text: `วอลเปเปอร์นี้ต้องใช้ ${COST} เครดิต (ท่านมี ${userCredits || 0})`,
-                    icon: 'error',
-                    showCancelButton: true,
-                    confirmButtonText: 'เติมเครดิต',
-                    cancelButtonText: 'ยกเลิก',
-                    confirmButtonColor: '#10b981',
-                    background: '#1e293b',
-                    color: '#fff'
-                }).then((res) => {
-                    if (res.isConfirmed) router.push('/topup');
-                });
-                return;
-            }
-
-            // Confirm
-            const confirm = await Swal.fire({
-                title: 'ยืนยันการดาวน์โหลด',
-                text: `ต้องการใช้ ${COST} เครดิตเพื่อดาวน์โหลดภาพนี้หรือไม่?`,
-                icon: 'question',
-                showCancelButton: true,
-                confirmButtonText: `ยืนยัน (หัก ${COST} เครดิต)`,
-                cancelButtonText: 'ยกเลิก',
-                confirmButtonColor: '#f59e0b',
-                background: '#1e293b',
-                color: '#fff'
-            });
-
-            if (!confirm.isConfirmed) {
-                setDownloadingId(null);
-                setDownloadStep('');
-                return;
-            }
-
-            // Deduct credits
-            setDownloadStep('กำลังหักเครดิต...');
-            try {
-                const { error } = await supabase.rpc('deduct_credits', { amount: COST });
-                if (error) throw error;
-
-                // Optimistic local update + sync from DB for accuracy
-                setUserCredits(prev => (prev !== null ? prev - COST : null));
-                window.dispatchEvent(new Event('force_credits_update'));
-            } catch (error) {
-                console.error('Deduct error:', error);
-                setDownloadingId(null);
-                setDownloadStep('');
-                Swal.fire('เกิดข้อผิดพลาด', 'ไม่สามารถตัดเครดิตได้ กรุณาลองใหม่', 'error');
-                return;
-            }
-        }
-
-        // 3. Increment Download Count
-        trackIdle('wallpapers.download.start', {
-            metadata: {
-                wallpaper_id: wallpaper.id,
+                const result = await Swal.fire({ title: 'ยืนยันการดาวน์โหลด', text: `ใช้ ${cost} เครดิตเพื่อดาวน์โหลดภาพนี้?`,
+                    icon: 'question', showCancelButton: true, confirmButtonText: `ยืนยัน (${cost} เครดิต)`, cancelButtonText: 'ยกเลิก',
+                    confirmButtonColor: '#c9933a', background: '#0f172a', color: '#f8fafc' });
+                return result.isConfirmed;
+            };
+            await runWallpaperDownload({
                 premium: wallpaper.premium,
-                traffic_source: trafficSource,
-            },
-        });
-
-        setDownloadStep('กำลังบันทึกยอดดาวน์โหลด...');
-        try {
-            const { data: rpcData, error: rpcError } = await supabase.rpc('increment_wallpaper_downloads', { wallpaper_id: wallpaper.id });
-
-            if (rpcError) {
-                throw rpcError;
-            }
-
-            // Use actual count from DB if returned, otherwise fallback to +1
-            const row = Array.isArray(rpcData) ? rpcData[0] : rpcData;
-            if (row && row.success && typeof row.new_downloads === 'number') {
-                updateLocalDownloads(wallpaper, row.new_downloads);
-            } else {
-                updateLocalDownloads(wallpaper);
-            }
-        } catch (e) {
-            console.error('Failed to increment downloads:', e);
-            trackIdle('wallpapers.download.count_increment_failed', {
-                metadata: {
-                    wallpaper_id: wallpaper.id,
-                    premium: wallpaper.premium,
-                    traffic_source: trafficSource,
+                confirm: confirmPremium,
+                prepare: async () => {
+                    trackIdle('wallpapers.download.start', { metadata });
+                    setDownloadStep('กำลังเตรียมไฟล์ภาพ...');
+                    return prepareWallpaperFile(wallpaper.image);
                 },
-            });
-            // ตาม policy: ให้ดาวน์โหลดต่อได้ แต่แจ้งเตือนว่าเคาน์เตอร์อาจไม่อัปเดตทันที
-            Swal.fire({
-                icon: 'warning',
-                title: 'ระบบบันทึกยอดดาวน์โหลดล่าช้า',
-                text: 'ดาวน์โหลดไฟล์ได้ปกติ แต่ยอดดาวน์โหลดอาจอัปเดตภายหลัง',
-                toast: true,
-                position: 'top-end',
-                showConfirmButton: false,
-                timer: 3000,
-                background: '#1e293b',
-                color: '#fff'
-            });
-        }
-
-        // 4. Convert WebP → PNG via Canvas and trigger download
-        setDownloadStep('กำลังแปลงไฟล์ภาพ...');
-        const filename = `namemongkol-${wallpaper.id}-${Date.now()}`;
-        try {
-            const img = new window.Image();
-            img.crossOrigin = 'anonymous';
-            const pngBlob = await new Promise<Blob>((resolve, reject) => {
-                img.onload = () => {
+                debit: async () => {
+                    setDownloadStep('กำลังยืนยันเครดิต...');
+                    const current = await withWallpaperTimeout(() => supabase.auth.getSession(), 10_000);
+                    if (current.error || current.data.session?.user.id !== session.user.id) {
+                        throw new Error('บัญชีมีการเปลี่ยนแปลง กรุณาเข้าสู่ระบบและยืนยันรายการใหม่');
+                    }
                     try {
-                        const canvas = document.createElement('canvas');
-                        canvas.width = img.naturalWidth;
-                        canvas.height = img.naturalHeight;
-                        const ctx = canvas.getContext('2d');
-                        if (!ctx) { reject(new Error('Canvas not supported')); return; }
-                        ctx.drawImage(img, 0, 0);
-                        canvas.toBlob((blob) => {
-                            if (blob) resolve(blob);
-                            else reject(new Error('toBlob failed'));
-                        }, 'image/png');
-                    } catch (err) { reject(err); }
-                };
-                img.onerror = () => reject(new Error('Image load failed'));
-                img.src = wallpaper.image;
-            });
-            const url = URL.createObjectURL(pngBlob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = `${filename}.png`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            URL.revokeObjectURL(url);
-            trackIdle('wallpapers.download.success', {
-                metadata: {
-                    wallpaper_id: wallpaper.id,
-                    premium: wallpaper.premium,
-                    traffic_source: trafficSource,
-                    format: 'png',
+                        const { error } = await withWallpaperTimeout(signal => supabase.rpc('deduct_credits', { amount: getWallpaperCost(wallpaper) }).abortSignal(signal), 15_000);
+                        if (error) throw error;
+                    } catch {
+                        throw new Error('ยังยืนยันรายการเครดิตไม่ได้ กรุณาตรวจสอบยอดก่อนลองใหม่');
+                    }
+                    window.dispatchEvent(new Event('force_credits_update'));
+                },
+                deliver: ({ blob, format }) => {
+                    const url = URL.createObjectURL(blob);
+                    if (preparedUrl.current) URL.revokeObjectURL(preparedUrl.current);
+                    preparedUrl.current = url;
+                    const filename = `namemongkol-${wallpaper.id}-${Date.now()}.${format === 'png' ? 'png' : 'webp'}`;
+                    const fileMetadata = { ...metadata, format };
+                    setPreparedFile({ wallpaperId: wallpaper.id, url, filename, metadata: fileMetadata });
+                    setSelectedWallpaper(wallpaper);
+                    const link = document.createElement('a');
+                    link.href = url;
+                    link.download = filename;
+                    document.body.appendChild(link);
+                    try { link.click(); } finally { link.remove(); }
+                    deliveredAttempts.current.add(attemptId);
+                    trackIdle('wallpapers.download.success', { metadata: fileMetadata });
+                    // Counting is best effort and must not delay file delivery.
+                    void withWallpaperTimeout(() => supabase.rpc('increment_wallpaper_downloads', { wallpaper_id: wallpaper.id }), 10_000)
+                        .then(({ data, error }) => {
+                            if (error) throw error;
+                            const row = Array.isArray(data) ? data[0] : data;
+                            if (row?.success === false) throw new Error('Download counter unavailable');
+                            updateLocalDownloads(wallpaper, row?.new_downloads);
+                        }).catch(() => { trackIdle('wallpapers.download.count_increment_failed', { metadata }); });
                 },
             });
-        } catch {
-            // Fallback: download original WebP if PNG conversion fails
-            const link = document.createElement('a');
-            link.href = wallpaper.image;
-            link.download = `${filename}.webp`;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            trackIdle('wallpapers.download.success', {
-                metadata: {
-                    wallpaper_id: wallpaper.id,
-                    premium: wallpaper.premium,
-                    traffic_source: trafficSource,
-                    format: 'webp_fallback',
-                },
-            });
-        }
-
-        setDownloadStep('เสร็จสิ้น! 🎉');
-        setTimeout(() => {
+        } catch (error) {
+            setDownloadError(error instanceof WallpaperTimeoutError ? 'ตรวจสอบหรือเตรียมไฟล์นานกว่าปกติ กรุณาลองใหม่'
+                : error instanceof Error ? error.message : 'ดาวน์โหลดขัดข้อง กรุณาลองใหม่');
+            trackIdle('wallpapers.download.error', { metadata });
+        } finally {
+            downloadLock.current = false;
             setDownloadingId(null);
             setDownloadStep('');
-        }, 1500);
+        }
+    }, [router, trafficSource, searchParams, fetchUserCredits, updateLocalDownloads]);
 
-        // 5. Re-fetch credits from DB to ensure accuracy after transaction
-        if (wallpaper.premium) {
-            await fetchUserCredits();
+    useEffect(() => {
+        const attemptId = searchParams.get(WALLPAPER_RESUME_PARAM);
+        if (!attemptId || loading || authStatus === 'loading' || authStatus === 'error' || resumedAttempt.current === attemptId) return;
+        const intent = readWallpaperIntent();
+        const clean = () => {
+            const params = new URLSearchParams(searchParams);
+            params.delete(WALLPAPER_RESUME_PARAM);
+            router.replace(`${window.location.pathname}${params.size ? `?${params}` : ''}`, { scroll: false });
+        };
+        if (!intent || intent.attemptId !== attemptId || intent.wallpaperId !== Number(searchParams.get('id'))
+            || intent.returnPath !== `${window.location.pathname}${window.location.search}`) { clean(); return; }
+        if (authStatus !== 'member' || downloadLock.current) return;
+        const wallpaper = [...zodiacWallpapers, ...wallpapers].find(item => item.id === intent.wallpaperId);
+        if (!wallpaper) { clean(); return; }
+        const consumed = consumeWallpaperIntent(attemptId);
+        if (!consumed) { clean(); return; }
+        resumedAttempt.current = attemptId;
+        setSelectedWallpaper(wallpaper);
+        trackIdle('wallpapers.download.auth_return', { metadata: intentMetadata(consumed) });
+        clean();
+        void handleDownload(wallpaper, consumed);
+    }, [searchParams, loading, authStatus, wallpapers, zodiacWallpapers, router, handleDownload]);
 
-            Swal.fire({
-                icon: 'success',
-                title: 'ดาวน์โหลดสำเร็จ',
-                text: `หัก ${getWallpaperCost(wallpaper)} เครดิตเรียบร้อยแล้ว`,
-                toast: true,
-                position: 'top-end',
-                showConfirmButton: false,
-                timer: 3000,
-                background: '#1e293b',
-                color: '#fff'
-            });
+    const replayPreparedFile = () => {
+        if (!preparedFile) return;
+        trackIdle('wallpapers.download.manual_retry', { metadata: preparedFile.metadata });
+        const attemptId = String(preparedFile.metadata.download_attempt_id);
+        if (!deliveredAttempts.current.has(attemptId)) {
+            deliveredAttempts.current.add(attemptId);
+            trackIdle('wallpapers.download.success', { metadata: preparedFile.metadata });
         }
     };
 
@@ -555,6 +450,7 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
         <div className={`site-grid-surface min-h-screen w-full max-w-[1400px] mx-auto px-3 pb-36 text-slate-800 sm:px-4 md:pb-28 ${embedded ? 'pt-2' : 'pt-7 md:pt-32'}`}>
             <div className="mx-auto max-w-7xl space-y-4 md:space-y-8">
 
+                {downloadError && !selectedWallpaper && <p role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-800">{downloadError}</p>}
                 {/* Header */}
                 <div className="flex flex-col gap-2.5 md:gap-4">
                     {!embedded && <div>
@@ -562,7 +458,7 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
                             วอลเปเปอร์มงคลตามวันเกิด และม้า 8 ตัว
                         </h1>
                         <p className="max-w-[70ch] text-sm leading-relaxed text-[#5a5a82] md:text-base">
-                            เลือกภาพตามวันเกิด ราศี หรือภาพม้าแปดตัวสำหรับมือถือและคอมพิวเตอร์ ดูตัวอย่างและราคาเครดิตก่อนดาวน์โหลด
+                            เลือกภาพตามวันเกิด ราศี หรือภาพม้าแปดตัว ดูตัวอย่างได้ฟรี ภาพฟรีดาวน์โหลดได้หลังเข้าสู่ระบบ ส่วนภาพพิเศษยืนยันเครดิตก่อนทุกครั้ง
                         </p>
                     </div>}
 
@@ -741,13 +637,13 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
                                                 event.stopPropagation();
                                                 handleDownload(wp);
                                             }}
-                                            disabled={downloadingId === wp.id}
-                                            className={`absolute left-2 top-2 z-20 inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold shadow-lg transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-70 ${
+                                            disabled={downloadingId !== null || authStatus === 'loading'}
+                                            className={`absolute left-2 top-2 z-20 inline-flex min-h-11 items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold shadow-lg transition-all active:scale-95 disabled:cursor-not-allowed disabled:opacity-70 ${
                                                 wp.premium
                                                     ? 'bg-amber-500 text-black shadow-amber-500/20 hover:bg-amber-400'
                                                     : 'bg-white text-slate-950 shadow-white/10 hover:bg-slate-100'
                                             }`}
-                                            aria-label={wp.premium ? `แลก ${getWallpaperCost(wp)} เครดิต` : 'ดาวน์โหลดฟรี'}
+                                            aria-label={wp.premium ? `แลก ${getWallpaperCost(wp)} เครดิต` : authStatus === 'member' ? 'ดาวน์โหลดฟรี' : 'เข้าสู่ระบบเพื่อดาวน์โหลดฟรี'}
                                         >
                                             <Download size={11} />
                                             <span className="hidden min-[390px]:inline">
@@ -755,7 +651,7 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
                                                     ? 'กำลังโหลด'
                                                     : wp.premium
                                                         ? `${getWallpaperCost(wp)} เครดิต`
-                                                        : 'ดาวน์โหลด'}
+                                                        : authStatus === 'member' ? 'ดาวน์โหลดฟรี' : 'เข้าสู่ระบบโหลดฟรี'}
                                             </span>
                                         </button>
 
@@ -819,9 +715,22 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
                     <WallpaperDetailPanel
                         selectedWallpaper={selectedWallpaper}
                         userCredits={userCredits}
+                        isMember={authStatus === 'member'}
+                        authLoading={authStatus === 'loading'}
+                        downloadError={downloadError}
+                        preparedFile={authStatus === 'member' && preparedFile?.wallpaperId === selectedWallpaper.id ? preparedFile : null}
+                        onReplay={replayPreparedFile}
                         downloadingId={downloadingId}
                         downloadStep={downloadStep}
-                        onClose={() => setSelectedWallpaper(null)}
+                        onClose={() => {
+                            setSelectedWallpaper(null);
+                            if (searchParams.has('id')) {
+                                const params = new URLSearchParams(searchParams);
+                                params.delete('id');
+                                params.delete(WALLPAPER_RESUME_PARAM);
+                                router.replace(`${window.location.pathname}${params.size ? `?${params}` : ''}`, { scroll: false });
+                            }
+                        }}
                         onDownload={handleDownload}
                     />
                 )}

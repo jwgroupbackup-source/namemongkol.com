@@ -37,9 +37,9 @@ let _sessionId: string | null = null;
 const _recentEvents = new Map<string, number>();
 const _eventQueue: AnalyticsEventPayload[] = [];
 let _flushTimer: ReturnType<typeof setTimeout> | null = null;
+let _flushDeadline = 0;
 let _lifecycleListenersAttached = false;
 let _cachedUserId: string | null = null;
-let _userLookupStarted = false;
 
 interface AnalyticsEventPayload {
     event_name: 'click';
@@ -56,32 +56,19 @@ function getSessionId(): string {
 
     // Try to reuse from sessionStorage (persists across pages in same tab)
     if (typeof window !== 'undefined') {
-        const stored = sessionStorage.getItem('nm_sid');
+        let stored: string | null = null;
+        try { stored = sessionStorage.getItem('nm_sid'); } catch { /* Use the in-memory ID. */ }
         if (stored) {
             _sessionId = stored;
             return stored;
         }
         // Generate a simple random ID
         const id = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-        sessionStorage.setItem('nm_sid', id);
         _sessionId = id;
+        try { sessionStorage.setItem('nm_sid', id); } catch { /* Tracking must work without storage. */ }
         return id;
     }
     return 'unknown';
-}
-
-async function getUserId(): Promise<string | null> {
-    if (_userLookupStarted) return _cachedUserId;
-    _userLookupStarted = true;
-
-    try {
-        const { data: { session } } = await supabase.auth.getSession();
-        _cachedUserId = session?.user?.id ?? null;
-    } catch {
-        _cachedUserId = null;
-    }
-
-    return _cachedUserId;
 }
 
 function postAnalyticsBatch(batch: AnalyticsEventPayload[]): void {
@@ -97,55 +84,40 @@ function postAnalyticsBatch(batch: AnalyticsEventPayload[]): void {
     });
 }
 
-async function flushEvents(): Promise<void> {
-    if (_flushTimer) {
-        clearTimeout(_flushTimer);
-        _flushTimer = null;
-    }
-
+function flushEvents(): void {
+    if (_flushTimer) clearTimeout(_flushTimer);
+    _flushTimer = null;
+    _flushDeadline = 0;
     if (_eventQueue.length === 0) return;
-
     const batch = _eventQueue.splice(0, MAX_BATCH_SIZE);
-    const userId = await getUserId();
-    postAnalyticsBatch(batch.map(event => ({ ...event, user_id: event.user_id ?? userId })));
-
-    if (_eventQueue.length > 0) {
-        scheduleFlush();
-    }
+    // Auth initialization may wait on a token refresh. Never hold events outside
+    // the queue while waiting for it: an OAuth navigation would lose that batch.
+    postAnalyticsBatch(batch.map(event => ({ ...event, user_id: event.user_id ?? _cachedUserId })));
+    if (_eventQueue.length > 0) scheduleFlush(CRITICAL_FLUSH_MS);
 }
 
 function flushEventsBestEffort(): void {
-    if (_flushTimer) {
-        clearTimeout(_flushTimer);
-        _flushTimer = null;
+    if (_flushTimer) clearTimeout(_flushTimer);
+    _flushTimer = null;
+    _flushDeadline = 0;
+    while (_eventQueue.length > 0) {
+        const batch = _eventQueue.splice(0, MAX_BATCH_SIZE);
+        const body = JSON.stringify({ events: batch.map(event => ({ ...event, user_id: event.user_id ?? _cachedUserId })) });
+        try {
+            if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function'
+                && navigator.sendBeacon('/api/analytics/ingest', new Blob([body], { type: 'application/json' }))) continue;
+            fetch('/api/analytics/ingest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true })
+                .catch(() => { /* Best effort. */ });
+        } catch { /* Analytics must never block navigation. */ }
     }
-
-    if (_eventQueue.length === 0) return;
-
-    const batch = _eventQueue.splice(0, MAX_BATCH_SIZE);
-    const body = JSON.stringify({ events: batch.map(event => ({ ...event, user_id: event.user_id ?? _cachedUserId })) });
-
-    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
-        const sent = navigator.sendBeacon(
-            '/api/analytics/ingest',
-            new Blob([body], { type: 'application/json' }),
-        );
-
-        if (sent) return;
-    }
-
-    fetch('/api/analytics/ingest', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-        keepalive: true,
-    }).catch(() => {
-        // Silently fail
-    });
 }
 
 function scheduleFlush(delay = BATCH_FLUSH_MS): void {
-    if (_flushTimer || typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return;
+    const deadline = Date.now() + delay;
+    if (_flushTimer && _flushDeadline <= deadline) return;
+    if (_flushTimer) clearTimeout(_flushTimer);
+    _flushDeadline = deadline;
     _flushTimer = setTimeout(() => {
         void flushEvents();
     }, delay);
@@ -154,6 +126,9 @@ function scheduleFlush(delay = BATCH_FLUSH_MS): void {
 function ensureLifecycleFlush(): void {
     if (typeof window === 'undefined' || _lifecycleListenersAttached) return;
     _lifecycleListenersAttached = true;
+    supabase.auth.onAuthStateChange((_event, session) => {
+        _cachedUserId = session?.user?.id ?? null;
+    });
 
     window.addEventListener('pagehide', flushEventsBestEffort);
     document.addEventListener('visibilitychange', () => {
@@ -188,8 +163,9 @@ export async function trackEvent(
         const pagePath = options.pagePath ?? (typeof window !== 'undefined' ? window.location.pathname : '/');
         const referrer = typeof document !== 'undefined' ? document.referrer : '';
         const normalizedKey = buttonKey.toLowerCase();
-        const shouldAlwaysTrack = ALWAYS_TRACK_KEYWORDS.some(keyword => normalizedKey.includes(keyword));
-        const dedupeKey = `${pagePath}:${buttonKey}`;
+        const isWallpaper = normalizedKey.startsWith('wallpapers.');
+        const shouldAlwaysTrack = isWallpaper || ALWAYS_TRACK_KEYWORDS.some(keyword => normalizedKey.includes(keyword));
+        const dedupeKey = `${pagePath}:${buttonKey}:${options.metadata?.download_attempt_id ?? ''}:${options.metadata?.wallpaper_id ?? ''}`;
         const now = Date.now();
         const lastTrackedAt = _recentEvents.get(dedupeKey) ?? 0;
 
@@ -210,7 +186,9 @@ export async function trackEvent(
             user_id: _cachedUserId,
             session_id: getSessionId(),
             referrer: referrer.slice(0, 500),
-            metadata: options.metadata ?? {},
+            metadata: isWallpaper
+                ? { ...options.metadata, tracking_version: 2, client_occurred_at: now }
+                : options.metadata ?? {},
         } satisfies AnalyticsEventPayload;
 
         ensureLifecycleFlush();
