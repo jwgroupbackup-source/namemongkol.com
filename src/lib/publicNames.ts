@@ -49,6 +49,19 @@ type DatabaseQueryError = {
     hint?: string;
 };
 
+type DatabaseNameRowsPage = {
+    rows: DatabaseNameRow[];
+    error: DatabaseQueryError | null;
+    totalRows?: number | null;
+};
+
+class PublicNamesPageReadError extends Error {
+    constructor(readonly queryError: DatabaseQueryError) {
+        super(queryError.message);
+        this.name = 'PublicNamesPageReadError';
+    }
+}
+
 const DATABASE_COLUMNS: Record<NameQueryMode, string> = {
     'with-publication': 'name, gender, pronunciation, pronunciation_draft, pronunciation_variants, pronunciation_status, meaning, meaning_status, publication_status, created_at',
     'with-evidence': 'name, gender, pronunciation, pronunciation_draft, pronunciation_variants, pronunciation_status, meaning, meaning_status, created_at',
@@ -161,19 +174,12 @@ function calculatePublicNameValues(name: string): Pick<PublicNameRecord, 'numero
 }
 
 const fetchPublicNameRowsPage = unstable_cache(
-    async (mode: NameQueryMode, from: number, withEnglish: boolean, excluded: string[]): Promise<{
-        rows: DatabaseNameRow[];
-        error: DatabaseQueryError | null;
-        totalRows?: number | null;
-    }> => {
+    async (mode: NameQueryMode, from: number, withEnglish: boolean, excluded: string[]): Promise<DatabaseNameRowsPage> => {
         const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
         const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
 
         if (!supabaseUrl || !supabaseKey) {
-            return {
-                rows: [],
-                error: { message: 'Supabase public names credentials are not configured.' },
-            };
+            throw new PublicNamesPageReadError({ message: 'Supabase public names credentials are not configured.' });
         }
 
         const supabase = createClient(supabaseUrl, supabaseKey, {
@@ -186,15 +192,17 @@ const fetchPublicNameRowsPage = unstable_cache(
             .range(from, from + DATABASE_PAGE_SIZE - 1);
 
         if (error) {
-            return {
-                rows: [],
-                error: {
-                    message: error.message,
-                    code: error.code,
-                    details: error.details,
-                    hint: error.hint,
-                },
+            const queryError: DatabaseQueryError = {
+                message: error.message,
+                code: error.code,
+                details: error.details,
+                hint: error.hint,
             };
+            // A known missing optional column is a reusable schema fact. Data,
+            // network and permission failures must reject so Next does not cache
+            // an outage as a successful page result for the next ten minutes.
+            if (missingNameColumn(queryError, excluded)) return { rows: [], error: queryError };
+            throw new PublicNamesPageReadError(queryError);
         }
 
         return {
@@ -222,7 +230,16 @@ async function readRows(mode: NameQueryMode, withEnglish = true, excluded: strin
         const offsets = totalRows === undefined ? [next]
             : Array.from({ length: 4 }, (_, index) => next + index * DATABASE_PAGE_SIZE).filter(from => from < totalRows!);
         if (offsets.length === 0) break;
-        const results = await Promise.all(offsets.map(from => fetchPublicNameRowsPage(mode, from, withEnglish, excluded)));
+        const results = await Promise.all(offsets.map(async (from): Promise<DatabaseNameRowsPage> => {
+            try {
+                return await fetchPublicNameRowsPage(mode, from, withEnglish, excluded);
+            } catch (error) {
+                // Normalize only after crossing the cache boundary. Strict reads
+                // still reject the complete dataset; legacy callers keep fallback.
+                if (error instanceof PublicNamesPageReadError) return { rows: [], error: error.queryError };
+                throw error;
+            }
+        }));
         for (const result of results) {
             if (result.error) {
                 const missing = missingNameColumn(result.error, excluded);

@@ -9,6 +9,11 @@ import { getWallpaperCost, buildWallpaperAlt } from '@/data/wallpapers';
 interface WallpaperDetailPanelProps {
     selectedWallpaper: Wallpaper;
     userCredits: number | null;
+    isMember: boolean;
+    authLoading: boolean;
+    downloadError: string;
+    preparedFile: { url: string; filename: string } | null;
+    onReplay: () => void;
     downloadingId: number | null;
     downloadStep: string;
     onClose: () => void;
@@ -18,6 +23,11 @@ interface WallpaperDetailPanelProps {
 export default function WallpaperDetailPanel({
     selectedWallpaper,
     userCredits,
+    isMember,
+    authLoading,
+    downloadError,
+    preparedFile,
+    onReplay,
     downloadingId,
     downloadStep,
     onClose,
@@ -112,6 +122,12 @@ export default function WallpaperDetailPanel({
 
                 {/* CTA Footer */}
                 <div className="sticky bottom-0 flex-shrink-0 px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3 border-t border-white/10 space-y-3 bg-slate-900/95 backdrop-blur md:px-5 md:pb-6 md:pt-4">
+                    {downloadError && <p role="alert" className="text-sm text-red-300">{downloadError}</p>}
+                    {!isMember && <p className="text-sm leading-relaxed text-slate-300">{authLoading ? 'กำลังตรวจสอบสมาชิก...' : selectedWallpaper.premium ? 'เข้าสู่ระบบเพื่อยืนยันเครดิตก่อนดาวน์โหลด' : 'เข้าสู่ระบบหรือสมัครสมาชิกฟรี แล้วดาวน์โหลดภาพนี้ต่อได้ทันที'}</p>}
+                    {preparedFile && <div aria-live="polite" className="space-y-2 text-sm text-slate-300">
+                        <p>ส่งไฟล์ให้เบราว์เซอร์แล้ว หากไฟล์ยังไม่เริ่มดาวน์โหลด</p>
+                        <a href={preparedFile.url} download={preparedFile.filename} onClick={onReplay} className="inline-flex min-h-11 items-center font-semibold text-amber-300 underline underline-offset-4">ดาวน์โหลดไฟล์ที่เตรียมไว้อีกครั้ง · ไม่ใช้เครดิตเพิ่ม</a>
+                    </div>}
                     {userCredits !== null && (
                         <p className="text-xs text-slate-500 text-right">
                             เครดิตของคุณ: <span className="text-amber-400 font-bold">{userCredits.toLocaleString()}</span>
@@ -119,7 +135,7 @@ export default function WallpaperDetailPanel({
                     )}
                     <button
                         onClick={() => onDownload(selectedWallpaper)}
-                        disabled={downloadingId === selectedWallpaper.id}
+                        disabled={downloadingId !== null || authLoading}
                         data-track="wallpapers.detail.download"
                         className={`w-full min-h-12 py-3.5 rounded-xl font-bold text-base flex items-center justify-center gap-2 transition-all ${
                             downloadingId === selectedWallpaper.id
@@ -141,7 +157,7 @@ export default function WallpaperDetailPanel({
                         ) : (
                             <>
                                 <Download size={18} />
-                                {selectedWallpaper.premium ? `แลก ${getWallpaperCost(selectedWallpaper)} เครดิต` : 'ดาวน์โหลดฟรี'}
+                                {authLoading ? 'กำลังตรวจสอบสมาชิก...' : selectedWallpaper.premium ? `แลก ${getWallpaperCost(selectedWallpaper)} เครดิต` : isMember ? 'ดาวน์โหลดฟรี' : 'เข้าสู่ระบบเพื่อดาวน์โหลดฟรี'}
                             </>
                         )}
                     </button>

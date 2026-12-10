@@ -1,5 +1,6 @@
 import { Metadata } from 'next';
 import Script from 'next/script';
+import { Suspense } from 'react';
 import RegisterClientPage from './ClientPage';
 import { siteUrl } from '@/lib/seo';
 
@@ -80,7 +81,7 @@ export default function RegisterPage() {
                 type="application/ld+json"
                 dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
             />
-            <RegisterClientPage />
+            <Suspense><RegisterClientPage /></Suspense>
         </>
     );
 }
