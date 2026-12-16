@@ -4,7 +4,7 @@ import { premiumCurationDescription } from '@/data/namingApproach';
 
 import { PremiumAnalysisNameDetails } from './PremiumAnalysisNameDetails';
 import styles from './premiumAnalysis.module.css';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import {
@@ -17,13 +17,13 @@ import {
 import Link from 'next/link';
 
 import { supabase } from '@/utils/supabase';
-import { generatePremiumNames, PremiumResult, FocusTopic, getAstrologicalDay } from '@/utils/premiumAnalysisUtils';
+import { PremiumResult, FocusTopic, getAstrologicalDay } from '@/utils/premiumAnalysisUtils';
 import { formatThaiBirthDate, ThaiDateResult } from '@/utils/thaiDateUtils';
 import { calculateEffectiveCredits } from '@/utils/credits';
 import { consumePremiumSurnamePrefill } from '@/utils/premiumAnalysisPrefill';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
-import { usePremiumNameCatalog } from '@/hooks/usePremiumNameCatalog';
+import { LEGACY_PREMIUM_COST as PREMIUM_ANALYSIS_COST, pendingPremiumAnalysisRequest, premiumAnalysisAttempt, premiumAnalysisInputSchema, premiumAnalysisLastRequestKey } from '@/lib/premiumAnalysisRequest';
 
 const CertificateGenerator = dynamic(
     () => import('@/components/CertificateGenerator').then((m) => m.CertificateGenerator),
@@ -43,7 +43,6 @@ const MINUTES = Array.from({ length: 60 }, (_, i) => i.toString().padStart(2, '0
 const START_BE = 2450;
 const END_BE = 2590;
 const DEFAULT_VVIP_PRICE = 599;
-const PREMIUM_ANALYSIS_COST = 30;
 type MemberTier = 'free' | 'pro' | 'vvip';
 
 type PricingTier = {
@@ -75,7 +74,8 @@ const YEARS = Array.from({ length: END_BE - START_BE + 1 }, (_, i) => {
 
 export default function PremiumAnalysisPage() {
     const router = useRouter();
-    const { names: premiumNameCatalog, loading: isPremiumNameCatalogLoading } = usePremiumNameCatalog();
+    const analysisInProgress = useRef(false);
+    const skipRecovery = useRef(false);
     // Form State
     const [surname, setSurname] = useState('');
     const [birthDate, setBirthDate] = useState('');
@@ -108,8 +108,53 @@ export default function PremiumAnalysisPage() {
     useEffect(() => {
         const prefilledSurname = consumePremiumSurnamePrefill(window.sessionStorage);
         if (prefilledSurname) {
+            skipRecovery.current = true;
             setSurname(prefilledSurname);
         }
+    }, []);
+
+    useEffect(() => {
+        let cancelled = false;
+        let interacted = false;
+        const onInteraction = () => { interacted = true; };
+        window.addEventListener('pointerdown', onInteraction, { once: true });
+        window.addEventListener('keydown', onInteraction, { once: true });
+        void (async () => {
+            try {
+                const { data: { user } } = await supabase.auth.getUser();
+                if (!user || skipRecovery.current) return;
+                const requestId = sessionStorage.getItem(premiumAnalysisLastRequestKey(user.id));
+                if (!requestId) return;
+                const response = await fetch(`/api/premium-analysis?requestId=${encodeURIComponent(requestId)}`, { cache: 'no-store' });
+                if (!response.ok) return;
+                const saved = await response.json();
+                const parsed = premiumAnalysisInputSchema.strip().safeParse(saved.input);
+                if (cancelled || interacted || analysisInProgress.current || !saved.success || !parsed.success
+                    || !Array.isArray(saved.results) || !Number.isFinite(saved.remainingCredits)) return;
+                const input = parsed.data;
+                const [year, month, day] = input.birthDate.split('-');
+                const [hour, minute] = input.birthTime.split(':');
+                setSurname(input.surname);
+                setSelectedYear(year);
+                setSelectedMonth(THAI_MONTHS[Number(month) - 1]);
+                setSelectedDay(day);
+                setSelectedHour(hour);
+                setSelectedMinute(minute);
+                setFocus(input.focus);
+                setGender(input.gender);
+                setResults(saved.results);
+                setShownNames([...input.excludedNames, ...saved.results.map((item: PremiumResult) => item.name)]);
+                setAstrologicalDay(getAstrologicalDay(new Date(`${input.birthDate}T12:00:00`), input.birthTime));
+                setDateDetails(formatThaiBirthDate(input.birthDate));
+                setUserCredits(saved.remainingCredits);
+                setHasAnalyzed(true);
+            } catch { /* Recovery is read-only; the member can retry the original input. */ }
+        })();
+        return () => {
+            cancelled = true;
+            window.removeEventListener('pointerdown', onInteraction);
+            window.removeEventListener('keydown', onInteraction);
+        };
     }, []);
 
     // Sync Dropdowns -> birthDate
@@ -225,7 +270,7 @@ export default function PremiumAnalysisPage() {
         { key: 'PATRON', title: 'อุปถัมภ์', subtitle: 'ผู้ใหญ่เมตตา', icon: <HelpingHand size={20} /> },
     ];
 
-    const handleAnalyze = async (isNewBatch = false) => {
+    const performAnalysis = async (isNewBatch = false) => {
         const { default: Swal } = await import('sweetalert2');
 
         if (!surname || !birthDate || (!birthTime && !isUnknownTime)) {
@@ -261,6 +306,14 @@ export default function PremiumAnalysisPage() {
             return;
         }
 
+        const parsedInput = premiumAnalysisInputSchema.safeParse({ surname, birthDate,
+            birthTime: isUnknownTime ? '12:00' : birthTime, gender, focus,
+            excludedNames: isNewBatch ? shownNames : [], isNewBatch });
+        if (!parsedInput.success) {
+            await Swal.fire({ title: 'กรุณาตรวจสอบข้อมูล', text: 'ตรวจสอบนามสกุล วันเดือนปีเกิด และเวลาเกิดอีกครั้ง', icon: 'warning' });
+            return;
+        }
+        const input = parsedInput.data;
         const { data: profile, error: profileError } = await supabase
             .from('user_profiles')
             .select('tier, credits, welcome_credits, welcome_credits_granted_at')
@@ -279,12 +332,16 @@ export default function PremiumAnalysisPage() {
             return;
         }
 
+        let retryingConfirmedRequest = false;
+        try {
+            retryingConfirmedRequest = !!await pendingPremiumAnalysisRequest(user.id, input, sessionStorage);
+        } catch { /* A storage failure is handled before sending the purchase. */ }
         const normalizedTier = normalizeTier(profile.tier);
         const latestCredits = calculateEffectiveCredits(profile);
         setUserTier(normalizedTier);
         setUserCredits(latestCredits);
 
-        if (normalizedTier !== 'vvip') {
+        if (!retryingConfirmedRequest && normalizedTier !== 'vvip') {
             const confirmation = await Swal.fire({
                 title: 'สมัครสมาชิก VVIP เพื่อวิเคราะห์',
                 text: `การวิเคราะห์ชื่อมงคลขั้นสูงจะเปิดให้เฉพาะสมาชิก VVIP เท่านั้น สมัครสมาชิก VVIP วันนี้เพียง ${VVIP_PRICE} บาท?`,
@@ -305,7 +362,7 @@ export default function PremiumAnalysisPage() {
             return;
         }
 
-        if (latestCredits < PREMIUM_ANALYSIS_COST) {
+        if (!retryingConfirmedRequest && latestCredits < PREMIUM_ANALYSIS_COST) {
             const topup = await Swal.fire({
                 title: 'เครดิตไม่เพียงพอ',
                 html: `<p style="color:#cbd5e1">การวิเคราะห์ต้องใช้ <strong style="color:#fbbf24">${PREMIUM_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#ef4444">${latestCredits} เครดิต</strong></p>`,
@@ -324,7 +381,7 @@ export default function PremiumAnalysisPage() {
             return;
         }
 
-        const confirmation = await Swal.fire({
+        const confirmation = retryingConfirmedRequest ? { isConfirmed: true } : await Swal.fire({
             title: 'ยืนยันการวิเคราะห์ชื่อมงคล',
             html: `<p style="color:#cbd5e1">การวิเคราะห์จะใช้ <strong style="color:#fbbf24">${PREMIUM_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#34d399">${latestCredits} เครดิต</strong> (คงเหลือ ${latestCredits - PREMIUM_ANALYSIS_COST} เครดิต)</p>`,
             icon: 'question',
@@ -341,58 +398,26 @@ export default function PremiumAnalysisPage() {
             return;
         }
 
-        let deducted = false;
         setIsLoading(true);
 
         try {
-            const { error: deductError } = await supabase.rpc('deduct_credits', { amount: PREMIUM_ANALYSIS_COST });
-            if (deductError) {
-                throw new Error('ไม่สามารถหักเครดิตได้ กรุณาลองใหม่');
-            }
-
-            deducted = true;
-            setUserCredits((prev) => {
-                if (prev === null) return latestCredits - PREMIUM_ANALYSIS_COST;
-                return Math.max(prev - PREMIUM_ANALYSIS_COST, 0);
+            const analysisBirthTime = input.birthTime;
+            const attempt = await premiumAnalysisAttempt(user.id, input, sessionStorage).catch(() => {
+                throw new Error('ไม่สามารถบันทึกเลขรายการในเบราว์เซอร์นี้ได้ กรุณาอนุญาตพื้นที่จัดเก็บแล้วลองใหม่ ยังไม่ได้ส่งคำขอหักเครดิต');
             });
-            window.dispatchEvent(new Event('force_credits_update'));
-
-            const analysisBirthTime = isUnknownTime ? '12:00' : birthTime;
-            const birthDateObj = new Date(`${birthDate}T00:00:00`);
-            const dayKey = getAstrologicalDay(birthDateObj, analysisBirthTime);
-
-            setAstrologicalDay(dayKey);
-            setDateDetails(formatThaiBirthDate(birthDate));
-
-            const excludedNames = isNewBatch ? shownNames : [];
-            const generatedResults = generatePremiumNames(
-                surname,
-                dayKey,
-                focus,
-                20,
-                excludedNames,
-                premiumNameCatalog,
-            );
-
-            try {
-                await supabase.rpc('cleanup_analysis_history_by_tier');
-
-                await supabase.from('analysis_history').insert({
-                    user_id: user.id,
-                    type: 'premium_analysis',
-                    input_data: {
-                        surname,
-                        birthDate,
-                        birthTime: analysisBirthTime,
-                        focus,
-                        astDay: dayKey,
-                        isNewBatch
-                    },
-                    result_data: generatedResults
-                });
-            } catch (historyError) {
-                console.error('Failed to save premium analysis history:', historyError);
+            const response = await fetch('/api/premium-analysis', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ requestId: attempt.requestId, input }),
+            });
+            const data = await response.json();
+            if (!response.ok || !data.success || !Array.isArray(data.results) || !Number.isFinite(data.remainingCredits)) {
+                throw new Error(data.error || 'ยังยืนยันรายการไม่ได้ กรุณาลองรายการเดิมอีกครั้ง ระบบจะไม่หักเครดิตซ้ำ');
             }
+            const generatedResults = data.results as PremiumResult[];
+            setAstrologicalDay(getAstrologicalDay(new Date(`${birthDate}T12:00:00`), analysisBirthTime));
+            setDateDetails(formatThaiBirthDate(birthDate));
+            setUserCredits(data.remainingCredits);
+            window.dispatchEvent(new Event('force_credits_update'));
 
             if (isNewBatch) {
                 setResults(generatedResults);
@@ -403,13 +428,10 @@ export default function PremiumAnalysisPage() {
                 setHasAnalyzed(true);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
             }
+            // The financial transaction is already complete. Storage cleanup is
+            // best effort and must never masquerade as an analysis failure.
+            try { attempt.complete(); } catch { /* Preserve the delivered result. */ }
         } catch (error: unknown) {
-            if (deducted) {
-                await supabase.rpc('deduct_credits', { amount: -PREMIUM_ANALYSIS_COST });
-                setUserCredits((prev) => (prev !== null ? prev + PREMIUM_ANALYSIS_COST : latestCredits));
-                window.dispatchEvent(new Event('force_credits_update'));
-            }
-
             const errorMessage = error instanceof Error
                 ? error.message
                 : 'ไม่สามารถวิเคราะห์ชื่อมงคลได้ กรุณาลองใหม่';
@@ -425,6 +447,13 @@ export default function PremiumAnalysisPage() {
         } finally {
             setIsLoading(false);
         }
+    };
+
+    const handleAnalyze = async (isNewBatch = false) => {
+        if (analysisInProgress.current) return;
+        analysisInProgress.current = true;
+        try { await performAnalysis(isNewBatch); }
+        finally { analysisInProgress.current = false; }
     };
 
     const handleReset = () => {
@@ -561,7 +590,7 @@ export default function PremiumAnalysisPage() {
                     <div className="col-span-full pt-4 md:pt-8 flex justify-center pb-12">
                         <button
                             onClick={() => handleAnalyze(true)}
-                            disabled={isLoading || isPremiumNameCatalogLoading}
+                            disabled={isLoading}
                             data-track="premiumAnalysis.results.reroll"
                             className="group relative inline-flex w-full sm:w-auto items-center justify-center gap-3 md:gap-4 px-4 sm:px-8 md:px-10 py-4 md:py-5 bg-gradient-to-b from-slate-800 to-slate-900 rounded-2xl border border-amber-500/20 hover:border-amber-500/50 shadow-lg shadow-black/40 transition-all hover:-translate-y-1 hover:shadow-amber-500/10 overflow-hidden"
                         >
@@ -803,18 +832,18 @@ export default function PremiumAnalysisPage() {
                     <button
                         type="button"
                         onClick={() => handleAnalyze(false)}
-                        disabled={isLoading || isPremiumNameCatalogLoading}
+                        disabled={isLoading}
                         data-track="premiumAnalysis.form.analyze"
                         className="group relative mx-auto w-full overflow-hidden rounded-2xl border border-[#39405a] bg-[#171a34] shadow-[0_18px_36px_rgba(26,26,62,0.18)] transition-[background-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:bg-[#202443] hover:shadow-[0_22px_42px_rgba(26,26,62,0.23)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c9933a] focus-visible:ring-offset-2 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-60 md:max-w-4xl motion-reduce:transform-none"
                     >
                         <div className={`${styles.actionInner} relative flex items-center justify-between`}>
                             <div className="flex min-w-0 items-center gap-3.5 sm:gap-5">
                                 <div className="hidden shrink-0 rounded-lg bg-[#f1cf78] p-2.5 text-[#47300c] sm:block">
-                                    {isLoading || isPremiumNameCatalogLoading ? <span className="block animate-spin"><RefreshCw className="h-5 w-5 md:h-6 md:w-6" /></span> : <Sparkles className="h-5 w-5 md:h-6 md:w-6" />}
+                                    {isLoading ? <span className="block animate-spin"><RefreshCw className="h-5 w-5 md:h-6 md:w-6" /></span> : <Sparkles className="h-5 w-5 md:h-6 md:w-6" />}
                                 </div>
                                 <div className={`${styles.actionText} min-w-0 text-left leading-tight`}>
                                     <h3 className="mt-1 text-base font-black leading-tight text-[#fbfaff] sm:text-lg">
-                                        {isPremiumNameCatalogLoading ? 'กำลังเตรียมรายชื่อ…' : isLoading ? 'กำลังคัดชื่อ…' : 'เริ่มคัดชื่อ'}
+                                        {isLoading ? 'กำลังคัดชื่อ…' : 'เริ่มคัดชื่อ'}
                                     </h3>
                                     <p className="text-[#d7d4e1]">20 รายชื่อ<span className="hidden sm:inline"> พร้อมคะแนนและเหตุผล</span></p>
                                 </div>
