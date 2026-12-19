@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="400" height="300" fill="none">
+  <defs>
+    <radialGradient id="shade"><stop stop-color="#3a2231" stop-opacity=".35"/><stop offset=".6" stop-color="#4e3244" stop-opacity=".16"/><stop offset="1" stop-color="#553037" stop-opacity="0"/></radialGradient>
+    <filter id="lift" x="-25%" y="-30%" width="150%" height="170%"><feGaussianBlur stdDeviation="4"/></filter>
+    <linearGradient id="gold" x2="0" y2="1"><stop offset="0.00" stop-color="#ab6323"/><stop offset="0.20" stop-color="#ffdc84"/><stop offset="0.40" stop-color="#fff3c0"/><stop offset="0.60" stop-color="#cd8e3d"/><stop offset="0.80" stop-color="#97501d"/><stop offset="1.00" stop-color="#f6cc77"/></linearGradient>
+    <linearGradient id="edge" x2="1" y2="0"><stop offset="0.00" stop-color="#7e4219"/><stop offset="0.20" stop-color="#ffc56c"/><stop offset="0.40" stop-color="#fff8d6"/><stop offset="0.60" stop-color="#bd7c2d"/><stop offset="0.80" stop-color="#f3bb60"/><stop offset="1.00" stop-color="#a06024"/></linearGradient>
+    <linearGradient id="body" x2="0" y2="1"><stop offset="0.00" stop-color="#448479"/><stop offset="0.33" stop-color="#26645d"/><stop offset="0.67" stop-color="#10434b"/><stop offset="1.00" stop-color="#162c3f"/></linearGradient>
+    <linearGradient id="chip" x2="1" y2="0"><stop offset="0.00" stop-color="#ffeca3"/><stop offset="0.20" stop-color="#f8c870"/><stop offset="0.40" stop-color="#ffeed0"/><stop offset="0.60" stop-color="#dca757"/><stop offset="0.80" stop-color="#c28b3e"/><stop offset="1.00" stop-color="#f6d994"/></linearGradient>
+    <linearGradient id="under" x2="0" y2="1"><stop offset="0.00" stop-color="#778988"/><stop offset="0.50" stop-color="#394652"/><stop offset="1.00" stop-color="#262a3b"/></linearGradient>
+  </defs>
+  <ellipse cx="203" cy="240" rx="151" ry="18" fill="url(#shade)"/>
+  <g transform="rotate(-7 200 150)">
+    <rect x="65" y="77" width="276" height="165" rx="20" fill="#261c27" opacity=".38" filter="url(#lift)"/>
+    <rect x="62" y="70" width="276" height="164" rx="17" fill="url(#under)" stroke="#313344"/>
+    <rect x="62" y="67" width="276" height="162" rx="17" fill="url(#body)" stroke="#32454d" stroke-width="1.5"/>
+    <rect x="64" y="69" width="272" height="158" rx="15" stroke="#fff8d7" stroke-opacity=".4"/>
+    <path d="M84 126C172 47 289 47 328 115M69 154Q201 284 331 154M72 169Q223 271 327 179" stroke="#ffe1a0" opacity=".28"/>
+    <path d="M81 206Q147 235 232 183T330 103M81 202Q147 231 232 179T330 99M81 198Q147 227 232 175T330 95" stroke="#ffe1a0" opacity=".42"/>
+    <path d="M201 108L220 93L240 105L267 85L303 106" stroke="#ffe1a0" opacity=".63"/>
+    <g fill="#ffe1a0">
+      <circle cx="201" cy="108" r="2"/><circle cx="220" cy="93" r="2.8"/><circle cx="240" cy="105" r="2"/><circle cx="303" cy="106" r="2.2"/>
+      <path d="M267 76Q268 84 276 85Q268 86 267 94Q266 86 258 85Q266 84 267 76"/>
+      <path d="M300 186Q301 198 311 199Q301 200 300 212Q299 200 289 199Q299 198 300 186"/>
+    </g>
+    <g stroke="#101d28" stroke-width="2">
+      <path d="M97 91H149L175 117V197Q175 206 166 206H97Q88 206 88 197V100Q88 91 97 91Z" fill="#f7e9c7"/>
+      <path d="M97 88H149L175 114V194Q175 203 166 203H97Q88 203 88 194V97Q88 88 97 88Z" fill="#ffffef" stroke="#bcb9ae"/>
+      <path d="M98 116H165V185Q165 191 159 191H104Q98 191 98 185Z" fill="url(#chip)" stroke="#96601f" stroke-width="1.5"/>
+    </g>
+    <g stroke="#98632c" stroke-width="1.6">
+      <path d="M98 139H109Q119 139 119 149V158Q119 168 109 168H98M165 139H154Q144 139 144 149V158Q144 168 154 168H165M98 153H119M144 153H165"/>
+      <path d="M117 116V131L131 141L146 131V116M117 191V176L131 166L146 176V191M131 116V141M131 166V191"/>
+    </g>
+    <path d="M201 169H315" stroke="#ffe1a0" opacity=".54"/>
+    <g transform="translate(258 138) scale(1.29) translate(-26 -17)" stroke="#ffedbe" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
+      <path transform="translate(0 0)" d="M17 0Q1 5 1 24A10 10 0 1 0 1 23"/>
+      <path transform="translate(30 0)" d="M11 16C-2 12 1 0 11 0S24 12 11 16C-4 20-2 34 11 34S26 20 11 16Z"/>
+    </g>
+  </g>
+</svg>

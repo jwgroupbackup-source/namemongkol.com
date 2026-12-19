@@ -3,6 +3,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { Suspense } from 'react';
 import ClientPage from './ClientPage';
+import { RelatedProduct } from '@/components/shop/RelatedProduct';
 import { Sparkles, Sun, Moon, Flame, MessageCircle, BookOpen, Heart, Shield, Crown, Star, Zap, Download, ChevronRight, HelpCircle } from 'lucide-react';
 import { siteUrl, ogImageUrl } from '@/lib/seo';
 import FinanceWallpaperGallery from './FinanceWallpaperGallery';
@@ -224,6 +225,8 @@ export default function WallpapersPage() {
                 <div className="mt-7 divide-y divide-slate-200">{horseFaq.map(faq => <details key={faq.question} className="py-3"><summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold">{faq.question}</summary><p className="max-w-[70ch] pb-2 text-sm leading-7 text-[#5a5a82]">{faq.answer}</p></details>)}</div>
             </section>
 
+            <div className="px-4"><RelatedProduct topic="horses" /></div>
+
             {/* ===== SEO Content Sections (Server-Rendered) ===== */}
             <div className="w-full max-w-[1400px] mx-auto px-3 sm:px-4 pb-28 bg-[#f8f8fc] text-[#5a5a82]">
                 <div className="max-w-5xl mx-auto space-y-12 md:space-y-16">
@@ -403,7 +406,7 @@ export default function WallpapersPage() {
                                     <ChevronRight className="w-5 h-5 text-slate-400 group-open:rotate-90 transition-transform" />
                                 </summary>
                                 <div className="pb-5 text-[#5a5a82] text-sm leading-relaxed">
-                                    สามารถเปลี่ยนได้ตามเป้าหมายของชีวิตในช่วงนั้น เช่น ต้องการเน้นเรื่องงานหรือเน้นเรื่องความรักเป็นพิเศษ นอกจากนี้ยังสามารถเปลี่ยนตามวันพิเศษต่างๆ เช่น วันขึ้นปีใหม่ วันมงคลตั้งชื่อ วันเปลี่ยนงานใหม่ หรือเมื่อต้องการเริ่มต้นสิ่งใหม่ หลักสำคัญคือเปลี่ยนเมื่อ "จิตพร้อม" และตั้งมั่นในเป้าหมายใหม่
+                                    สามารถเปลี่ยนได้ตามเป้าหมายของชีวิตในช่วงนั้น เช่น ต้องการเน้นเรื่องงานหรือเน้นเรื่องความรักเป็นพิเศษ นอกจากนี้ยังสามารถเปลี่ยนตามวันพิเศษต่างๆ เช่น วันขึ้นปีใหม่ วันมงคลตั้งชื่อ วันเปลี่ยนงานใหม่ หรือเมื่อต้องการเริ่มต้นสิ่งใหม่ หลักสำคัญคือเปลี่ยนเมื่อ &quot;จิตพร้อม&quot; และตั้งมั่นในเป้าหมายใหม่
                                 </div>
                             </details>
                             <details className="group border-b border-slate-200 overflow-hidden">

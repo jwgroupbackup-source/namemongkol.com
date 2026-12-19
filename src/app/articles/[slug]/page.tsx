@@ -1,4 +1,5 @@
 import { NamingNavigation } from '@/components/names/NamingShell';
+import { RelatedProduct } from '@/components/shop/RelatedProduct';
 import { ChangeNameProLink, NamingArticleJourney } from '@/components/names/NamingArticleJourney';
 import { getArticleNamingJourney } from '@/lib/articleNamingJourney';
 import { ArticleNameFilter } from '@/components/names/ArticleNameFilter';
@@ -1189,6 +1190,8 @@ export default async function ArticlePage({ params }: Props) {
                         <span className="text-[#5a5a82] font-medium">แชร์บทความนี้</span>
                         <ArticleShareButtons title={article.title} slug={article.slug} />
                     </div>
+
+                    {article.slug === 'auspicious-colors-2569-guide' && <RelatedProduct topic="colors" />}
 
                     {/* Related Articles Section */}
                     {relatedArticles.length > 0 && (

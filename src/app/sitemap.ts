@@ -61,6 +61,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         '/palm-analysis',
         '/wallpapers',
         '/wallpapers/custom',
+        '/shop',
     ];
 
     const staticUrls: MetadataRoute.Sitemap = routes.map((path) => ({

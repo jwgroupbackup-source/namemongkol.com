@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
+import { RelatedProduct } from '@/components/shop/RelatedProduct';
 import Link from 'next/link';
 import { ArrowRightLeft, CheckCircle2, ChevronRight, Layers3, ShieldCheck, Sparkles } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
@@ -57,6 +58,7 @@ type ClientHomeProps = {
     heroHeadingLevel?: 'h1' | 'h2';
     surface?: 'home' | 'name-check';
     celebrityPreview?: React.ReactNode;
+    shopPreview?: React.ReactNode;
 };
 
 type HomeSectionsData = {
@@ -199,7 +201,7 @@ function HomeResultPreview() {
     );
 }
 
-export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', celebrityPreview }: ClientHomeProps) {
+export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', celebrityPreview, shopPreview }: ClientHomeProps) {
     const isHomeSurface = surface === 'home';
     const [name, setName] = useState('');
     const [surname, setSurname] = useState('');
@@ -505,6 +507,7 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
                         <div className="mt-4">
                             <ShareButton result={result} day={day} />
                         </div>
+                        <RelatedProduct topic="name" />
                     </div>
                 )}
             </main>
@@ -519,6 +522,7 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
                     <DeferredSection minHeightClassName="min-h-[360px]" intrinsicSize="360px">
                         <BulkAnalysisBanner />
                     </DeferredSection>
+                    {shopPreview}
                     <DeferredSection minHeightClassName="min-h-[360px]" intrinsicSize="360px">
                         <UspSection />
                     </DeferredSection>

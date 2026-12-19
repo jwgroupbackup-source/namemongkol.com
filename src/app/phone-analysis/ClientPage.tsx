@@ -6,6 +6,7 @@ import { Search, Loader2 } from 'lucide-react';
 import { analyzePhone, PhoneAnalysisResult as IPhoneAnalysisResult } from '@/utils/analyzePhone';
 import { PhoneAnalysisResult } from '@/components/PhoneAnalysisResult';
 import { PhoneSacredBackground } from '@/components/PhoneSacredBackground';
+import { RelatedProduct } from '@/components/shop/RelatedProduct';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useLiveStats } from '@/hooks/useLiveStats';
 import { supabase } from '@/utils/supabase';
@@ -446,6 +447,7 @@ function ClientPageContent() {
                         >
                             {t('pages.phoneAnalysis.reset')}
                         </button>
+                        <RelatedProduct topic="phone" />
                     </div>
                 )}
 
