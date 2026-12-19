@@ -19,9 +19,15 @@ export function ProductLink({ product, placement, eager = false }: {
             className={styles.product}
             data-placement={placement}
         >
-            <span className={styles.art} data-category={product.category}>
-                <Image unoptimized loading={eager ? 'eager' : 'lazy'} src={`/shop/${product.art}.svg`} alt="" width={400} height={300} />
-            </span>
+            <Image
+                className={styles.cover}
+                src={`/shop/${product.id}.webp`}
+                alt=""
+                width={640}
+                height={640}
+                unoptimized
+                loading={eager ? 'eager' : 'lazy'}
+            />
             <span className={styles.copy}>
                 <strong className={styles.title}>{product.title}</strong>
                 <span className={styles.detail}>{product.detail}</span>
@@ -37,7 +43,7 @@ export function ProductLink({ product, placement, eager = false }: {
 export function ShopNotice() {
     return (
         <p className={styles.notice}>
-            ภาพวาดและราคาใช้ประกอบการเลือก ดูสินค้าจริงที่ Shopee{' '}
+            ราคาอาจเปลี่ยนแปลง ตรวจสอบราคาล่าสุดที่ Shopee{' '}
             <span>เราอาจได้รับค่าคอมมิชชันเมื่อคุณซื้อผ่านลิงก์</span>
         </p>
     );
