@@ -6,7 +6,7 @@ import { Search, Loader2 } from 'lucide-react';
 import { analyzePhone, PhoneAnalysisResult as IPhoneAnalysisResult } from '@/utils/analyzePhone';
 import { PhoneAnalysisResult } from '@/components/PhoneAnalysisResult';
 import { PhoneSacredBackground } from '@/components/PhoneSacredBackground';
-import { RelatedProduct } from '@/components/shop/RelatedProduct';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import { useLanguage } from '@/components/LanguageProvider';
 import { useLiveStats } from '@/hooks/useLiveStats';
 import { supabase } from '@/utils/supabase';
@@ -420,10 +420,7 @@ function ClientPageContent() {
                     </div>
                 )}
 
-                {/* SEO Content - Show only when no result */}
-                {!result && (
-                    <>{/* SEO content rendered server-side in page.tsx */}</>
-                )}
+                {!result && !loading && <ShopRecommendations placement="phone_form" />}
 
                 {result && (
                     <div className="w-full flex flex-col items-center gap-8 relative z-10 pt-24 md:pt-0">
@@ -447,7 +444,6 @@ function ClientPageContent() {
                         >
                             {t('pages.phoneAnalysis.reset')}
                         </button>
-                        <RelatedProduct topic="phone" />
                     </div>
                 )}
 

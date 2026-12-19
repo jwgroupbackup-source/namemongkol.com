@@ -1,4 +1,4 @@
-// Public listing fields only. The first three covers also appear on the home page.
+// Public listing fields only. The home page features products in this order.
 export const shopCategories = {
     birthday: 'วันเกิด',
     numbers: 'เลข 4289',
@@ -53,7 +53,7 @@ export const shopProducts: readonly ShopProduct[] = [
     },
     {
         id: '23054434227', category: 'horses',
-        title: 'ภาพแคนวาสม้า 8 ตัว', detail: 'ภาพพิมพ์บนผ้าใบ',
+        title: 'ภาพแคนวาส ม้า 8 ตัว', detail: 'ภาพพิมพ์บนผ้าใบ',
         price: 417, affiliate: 'https://s.shopee.co.th/qlx6Xohci',
     },
     {
@@ -113,7 +113,7 @@ export const shopProducts: readonly ShopProduct[] = [
     },
     {
         id: '19193149807', category: 'horses',
-        title: 'ภาพแคนวาสม้า 8 ตัว', detail: 'พร้อมกรอบ',
+        title: 'ภาพแคนวาส ม้า 8 ตัว', detail: 'พร้อมกรอบ',
         price: 553, affiliate: 'https://s.shopee.co.th/LpgVcqbdb',
     },
     {

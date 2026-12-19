@@ -20,7 +20,8 @@ test('all built-in, editorial and case study images are in the build-time allowl
     for (const article of [...celebrityNameArticles, ...revisedCelebrityArticles]) {
         const card = `${article.slug}.png`;
         expect(cards.has(card)).toBe(true);
-        expect(article.coverImage).toContain(`/api/og/${card}`);
+        expect(article.shareImage?.src).toContain(`/api/og/${card}`);
+        expect(article.coverImage).toMatch(/^\/images\/articles\/.+\.webp$/);
         expect(await (await requestCard(card)).json()).toEqual(article.shareCard);
     }
 });

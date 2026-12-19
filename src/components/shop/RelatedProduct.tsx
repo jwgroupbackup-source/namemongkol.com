@@ -6,9 +6,6 @@ import styles from './products.module.css';
 
 // One curated, page-specific suggestion. No member or analysis data goes into the URL.
 const picks = {
-    name: '2851987696',
-    generator: '25131271369',
-    phone: '5800626830',
     aura: '17420058911',
     finance: '3554225426',
     horses: '23054434227',

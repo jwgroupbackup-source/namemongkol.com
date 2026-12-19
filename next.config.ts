@@ -75,7 +75,7 @@ const nextConfig: NextConfig = {
       permanent: true,
     }));
     const articleRedirects = ARTICLE_REDIRECTS.map(({ sourceSlug, destinationSlug }) => ({
-      source: `/articles/${sourceSlug}`,
+      source: `/articles/${encodeURIComponent(sourceSlug)}`,
       destination: `/articles/${destinationSlug}`,
       permanent: true,
     }));

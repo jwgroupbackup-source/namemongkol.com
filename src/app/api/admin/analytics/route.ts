@@ -3,6 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { readShopClicks } from '@/lib/shopClicks';
 import { buildWallpaperFunnel, buildWallpaperTrend, readAllWallpaperEvents, WALLPAPER_FUNNEL_KEYS } from '@/lib/wallpaperFunnel';
 
 export const dynamic = 'force-dynamic';
@@ -44,7 +45,7 @@ async function createAuthedClient() {
 }
 
 // ---------------------------------------------------------------------------
-// GET /api/admin/analytics?type=summary|top-buttons|daily-trend|wallpaper-funnel|wallpaper-daily-trend
+// GET /api/admin/analytics?type=summary|top-buttons|daily-trend|shop-clicks|wallpaper-funnel|wallpaper-daily-trend
 // ---------------------------------------------------------------------------
 export async function GET(request: NextRequest) {
     try {
@@ -153,6 +154,18 @@ export async function GET(request: NextRequest) {
                 }));
 
                 return NextResponse.json({ success: true, data: trend });
+            }
+
+            case 'shop-clicks': {
+                const end = new Date().toISOString();
+                const data = await readShopClicks((from, to) => supabase
+                    .from('user_action_events')
+                    .select('button_key', from === 0 ? { count: 'exact' } : {})
+                    .eq('event_name', 'click')
+                    .like('button_key', 'funnel.shop.%.outbound')
+                    .gte('created_at', dateFrom).lt('created_at', end)
+                    .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to));
+                return NextResponse.json({ success: true, data }, { headers: { 'Cache-Control': 'private, no-store' } });
             }
 
             case 'wallpaper-funnel':

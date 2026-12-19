@@ -143,7 +143,7 @@ export const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
         { key: 'phone', nameKey: 'sidebar.phoneAnalysis', icon: Smartphone, iconImage: '/icon/วิเคราะห์เบอร์โทร.png', iconPadding: 'p-2', path: '/phone-analysis' },
         { key: 'palm-analysis', nameKey: 'sidebar.palmAnalysis', icon: Hand, iconImage: '/icon/วิเคราะห์ลายมือ.png', iconPadding: 'p-2.5', path: '/palm-analysis' },
         { key: 'wallpapers', nameKey: 'sidebar.wallpapers', icon: ImageIcon, iconImage: '/icon/วอลเปเปอร์มงคล.png', iconPadding: 'p-2.5', path: '/wallpapers' },
-        { key: 'shop', nameKey: 'sidebar.shop', icon: ShoppingBag, path: '/shop' },
+        { key: 'shop', nameKey: 'sidebar.shop', icon: ShoppingBag, iconImage: '/icon/shop.png', iconPadding: 'p-2.5', path: '/shop' },
         { key: 'reviews', nameKey: 'sidebar.reviews', icon: MessageCircle, iconImage: '/icon/รีวิวจากทางบ้าน.png', iconPadding: 'p-2.5', path: '/reviews' },
         { key: 'history', nameKey: 'sidebar.history', icon: HistoryIcon, iconImage: '/icon/ประวัติการใช้งาน.png', iconPadding: 'p-2.5', path: '/history' },
         { key: 'about', nameKey: 'sidebar.about', icon: Info, iconImage: '/icon/เกี่ยวกับเรา.png', path: '/about', mobileOnly: true },

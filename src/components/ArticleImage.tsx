@@ -27,7 +27,7 @@ export const ArticleImage: React.FC<ArticleImageProps> = ({
     variant = 'card',
 }) => {
     const [failedSrc, setFailedSrc] = useState<string | null>(null);
-    const [failedThumbnail, setFailedThumbnail] = useState<string | null>(null);
+    const [failedVariant, setFailedVariant] = useState<string | null>(null);
     const hasError = Boolean(src && failedSrc === src);
 
     if (!src || hasError) {
@@ -43,8 +43,8 @@ export const ArticleImage: React.FC<ArticleImageProps> = ({
         );
     }
 
-    // Determine if external URL
-    const isExternal = src.startsWith('http');
+    // Retry the public original once if the generated thumbnail or Next optimizer fails.
+    const useOriginal = src.startsWith('http') || failedVariant === src;
 
     const objectFitClass = objectFit === 'contain' ? 'object-contain' : 'object-cover';
     const resolvedSizes = sizes ?? {
@@ -54,7 +54,7 @@ export const ArticleImage: React.FC<ArticleImageProps> = ({
         wide: '(max-width: 768px) 96vw, (max-width: 1200px) 92vw, 1040px',
     }[variant];
     const imageClass = `${objectFitClass} transition-transform duration-500 ${className || 'group-hover:scale-105'}`;
-    const thumbnail = (variant === 'card' || variant === 'related') && failedThumbnail !== src
+    const thumbnail = (variant === 'card' || variant === 'related') && !useOriginal
         ? getArticleThumbnail(src) : null;
 
     if (thumbnail) {
@@ -70,13 +70,14 @@ export const ArticleImage: React.FC<ArticleImageProps> = ({
                 decoding="async"
                 className={`absolute inset-0 h-full w-full ${imageClass}`}
                 style={{ objectPosition }}
-                onError={() => setFailedThumbnail(src)}
+                onError={() => setFailedVariant(src)}
             />
         );
     }
 
     return (
         <Image
+            key={useOriginal ? 'original' : 'optimized'}
             src={src}
             alt={alt}
             fill
@@ -85,8 +86,8 @@ export const ArticleImage: React.FC<ArticleImageProps> = ({
             className={imageClass}
             style={{ objectPosition }}
             sizes={resolvedSizes}
-            onError={() => setFailedSrc(src)}
-            unoptimized={isExternal}
+            onError={() => useOriginal ? setFailedSrc(src) : setFailedVariant(src)}
+            unoptimized={useOriginal}
             quality={75}
         />
     );

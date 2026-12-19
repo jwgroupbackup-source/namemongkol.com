@@ -1,7 +1,7 @@
 'use client';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { RelatedProduct } from '@/components/shop/RelatedProduct';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import { AlertTriangle, BriefcaseBusiness, CheckCircle2, ChevronDown, ClipboardCopy, Crown, Download, Heart, Lock, Play, RefreshCw, ShieldCheck, Sparkles, Wand2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { pairDefinitions } from '@/data/numerology';
@@ -774,7 +774,7 @@ export default function ClientPage() {
                                 );
                             })}
                         </div>
-                        <RelatedProduct topic="generator" />
+                        {isResultsUnlocked && <ShopRecommendations placement="generator" />}
                     </div>
                 )}
             </div>

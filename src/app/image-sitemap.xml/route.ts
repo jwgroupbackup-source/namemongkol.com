@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { articles, type Article } from '@/data/articles';
+import { resolveArticle, type PublishedArticleRow } from '@/lib/articlePublication';
 import { INITIAL_WALLPAPERS, ZODIAC_WALLPAPERS } from '@/data/wallpapers';
 import { absoluteSiteUrl, getArticleImages } from '@/lib/articleImageMeta';
 import { siteUrl } from '@/lib/seo';
@@ -15,23 +16,6 @@ type SitemapImage = {
 type SitemapEntry = {
     pageUrl: string;
     images: SitemapImage[];
-};
-
-type DbArticleImageRow = {
-    id: string;
-    slug: string;
-    title: string;
-    excerpt: string;
-    content: string | null;
-    cover_image: string | null;
-    cover_image_alt: string | null;
-    date: string;
-    author: string;
-    category: string;
-    keywords: string[] | null;
-    meta_title: string | null;
-    meta_description: string | null;
-    date_modified: string | null;
 };
 
 function escapeXml(value: string) {
@@ -58,17 +42,6 @@ function entryToXml(entry: SitemapEntry) {
         ...entry.images.map(imageToXml),
         '  </url>',
     ].join('\n');
-}
-
-function resolveArticleCoverImage(dbImage?: string | null, localImage?: string) {
-    const image = dbImage?.trim() || '';
-
-    if (!image) return localImage || '';
-
-    const isLegacyLocalArticlePath = image.startsWith('/images/article/') || image.startsWith('/images/article-');
-    if (isLegacyLocalArticlePath && localImage) return localImage;
-
-    return image;
 }
 
 function toArticleImageEntry(article: Article): SitemapEntry | null {
@@ -101,40 +74,14 @@ async function getDbArticleImageEntries(): Promise<SitemapEntry[]> {
         const supabase = createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false } });
         const { data, error } = await supabase
             .from('articles')
-            .select('id, slug, title, excerpt, content, cover_image, cover_image_alt, date, author, category, keywords, meta_title, meta_description, date_modified')
+            .select('id, slug, title, excerpt, content, cover_image, date, author, category, keywords, meta_title, meta_description, date_modified')
             .eq('is_published', true);
 
         if (error || !data) return [];
 
-        return (data as DbArticleImageRow[])
-            .filter((row) => !isRedirectedArticleSlug(row.slug))
-            .map((row) => {
-                const localMatch = articles.find((article) => article.slug === row.slug)
-                    || articles.find((article) => article.title === row.title);
-
-                const article: Article = {
-                    id: row.id,
-                    slug: row.slug,
-                    title: row.title,
-                    excerpt: row.excerpt,
-                    content: row.content || localMatch?.content || '',
-                    coverImage: resolveArticleCoverImage(row.cover_image, localMatch?.coverImage),
-                    coverImageAlt: row.cover_image_alt || localMatch?.coverImageAlt,
-                    date: row.date,
-                    author: row.author,
-                    category: row.category,
-                    keywords: row.keywords ?? localMatch?.keywords ?? [],
-                    images: localMatch?.images ?? [],
-                    metaTitle: row.meta_title || localMatch?.metaTitle,
-                    metaDescription: row.meta_description || localMatch?.metaDescription,
-                    relatedSlugs: localMatch?.relatedSlugs ?? [],
-                    toc: localMatch?.toc ?? [],
-                    faqItems: localMatch?.faqItems ?? [],
-                    dateModified: row.date_modified || localMatch?.dateModified || row.date,
-                };
-
-                return toArticleImageEntry(article);
-            })
+        return (data as PublishedArticleRow[])
+            .map(row => resolveArticle(row.slug, row))
+            .map(article => article && toArticleImageEntry(article))
             .filter((entry): entry is SitemapEntry => Boolean(entry));
     } catch (error) {
         console.error('Image sitemap article fetch failed:', error);

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { Search, Trash2, ClipboardList, CheckCircle2, Download, XCircle, Info, Hash, ArrowDownWideNarrow, Printer, Coins, PlayCircle, LogIn, Users, FileSpreadsheet, Zap, HelpCircle } from 'lucide-react';
 import { analyzeName } from '@/utils/nameAnalysis';
 import { NameAnalysisDetailCard } from '@/components/NameAnalysisDetailCard';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 // import { toPng } from 'html-to-image';
 // import jsPDF from 'jspdf';
 import { supabase } from '@/utils/supabase';
@@ -681,6 +682,12 @@ export default function NameAnalysisPage() {
                             </div>
                         </div>
                     </div>
+
+                    {results.length > 0 && !isAnalyzing && (
+                        <div className="print:hidden">
+                            <ShopRecommendations placement="name_analysis" />
+                        </div>
+                    )}
 
                     {/* ==================== SEO Content Sections ==================== */}
 

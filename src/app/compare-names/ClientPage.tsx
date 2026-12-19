@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import {
     ArrowRight,
     ArrowRightLeft,
@@ -697,6 +698,7 @@ export default function CompareNamesClient() {
                 </section>
             )}
             <ComparisonReports rows={result} />
+            {result?.length ? <ShopRecommendations placement="comparison" day={result[0].day} /> : null}
         </>
     );
 }

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { shopCategories, shopProducts } from '@/data/shopProducts';
-import { selectProducts } from '@/lib/shopCatalog';
+import { getHomePicks, nextPickStart, selectProducts } from '@/lib/shopCatalog';
 import { RelatedProduct } from '@/components/shop/RelatedProduct';
 import { ShopPreview } from '@/components/shop/ShopPreview';
 import ShopPage from './page';
@@ -55,12 +55,47 @@ it('filters by all eight categories, sorts by price and preserves editorial orde
     expect(selectProducts(shopProducts, 'all', 'curated').map(p => p.id)).toEqual(original);
 });
 
-it('limits promotion to three home links or one related item, with disclosure and a way to browse all', () => {
+it('moves two places in either direction and shows every product even in the first three slots', () => {
+    const count = shopProducts.length;
+    const cycle = [...shopProducts, ...shopProducts];
+    const seen = new Set<string>();
+    let start = 0;
+    for (let index = 0; index < count; index += 2) {
+        expect(start).toBe(index);
+        const picks = getHomePicks(shopProducts, start);
+        expect(picks).toEqual(cycle.slice(index, index + 9));
+        for (const product of picks.slice(0, 3)) seen.add(product.id);
+        const next = nextPickStart(start, 1, count);
+        expect(nextPickStart(next, -1, count)).toBe(start);
+        start = next;
+    }
+    expect(start).toBe(0);
+    expect(seen).toEqual(new Set(shopProducts.map(p => p.id)));
+});
+
+it('wraps short lists without repeating products and handles an empty catalog', () => {
+    const short = shopProducts.slice(0, 5);
+    expect(nextPickStart(4, 1, short.length)).toBe(1);
+    expect(nextPickStart(1, -1, short.length)).toBe(4);
+    expect(getHomePicks(short, 4)).toEqual([short[4], ...short.slice(0, 4)]);
+    expect(nextPickStart(0, 1, 0)).toBe(0);
+    expect(nextPickStart(0, -1, 0)).toBe(0);
+    expect(getHomePicks([], 0)).toEqual([]);
+});
+
+it('server-renders the first nine picks in curated order with controls, disclosure and catalog link', () => {
     const shelf = renderToStaticMarkup(React.createElement(ShopPreview));
-    expect(shelf.match(/data-placement="home"/g)).toHaveLength(3);
-    expectProductPhotos(shelf, 3);
-    for (const p of shopProducts.slice(0, 3)) expect(shelf).toContain(p.affiliate);
-    for (const topic of ['name', 'generator', 'phone', 'aura', 'finance', 'horses', 'colors'] as const) {
+    expectProductPhotos(shelf, 9);
+    expect(shelf.match(/https:\/\/s\.shopee\.co\.th\/[A-Za-z0-9]+/g)).toEqual(shopProducts.slice(0, 9).map(p => p.affiliate));
+    expect(shelf).toMatch(/<button\b[^>]*aria-label="เลื่อนสินค้าก่อนหน้า"/);
+    expect(shelf).toMatch(/<button\b[^>]*aria-label="เลื่อนสินค้าถัดไป"/);
+    expect(shelf).toMatch(/<button\b[^>]*aria-label="หยุดเลื่อนสินค้าอัตโนมัติ"/);
+    expect(shelf).toContain('ค่าคอมมิชชัน');
+    expect(shelf).toContain('href="/shop"');
+});
+
+it('limits related placements to one product with a disclosure and catalog link', () => {
+    for (const topic of ['aura', 'finance', 'horses', 'colors'] as const) {
         const html = renderToStaticMarkup(React.createElement(RelatedProduct, { topic }));
         expect(html.match(/data-placement="related"/g)).toHaveLength(1);
         expectProductPhotos(html, 1);

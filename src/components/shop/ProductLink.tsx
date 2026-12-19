@@ -1,13 +1,15 @@
 import Image from 'next/image';
 import { ArrowUpRight } from 'lucide-react';
 import type { ShopProduct } from '@/data/shopProducts';
+import { productCover } from '@/lib/shopCatalog';
+import type { RecommendationPlacement } from '@/lib/shopRecommendations';
 import styles from './products.module.css';
 
 const prices = new Intl.NumberFormat('th-TH');
 
 export function ProductLink({ product, placement, eager = false }: {
     product: ShopProduct;
-    placement: 'home' | 'catalog' | 'related';
+    placement: 'home' | 'catalog' | 'related' | RecommendationPlacement;
     eager?: boolean;
 }) {
     return (
@@ -21,7 +23,7 @@ export function ProductLink({ product, placement, eager = false }: {
         >
             <Image
                 className={styles.cover}
-                src={`/shop/${product.id}.webp`}
+                src={productCover(product)}
                 alt=""
                 width={640}
                 height={640}
@@ -34,7 +36,10 @@ export function ProductLink({ product, placement, eager = false }: {
             </span>
             <span className={styles.offer}>
                 <span className={styles.price}>฿{prices.format(product.price)}</span>
-                <span className={styles.action}>ดูที่ Shopee <ArrowUpRight size={16} aria-hidden="true" /></span>
+                <span className={styles.action}>
+                    <span>ดูที่ Shopee</span>
+                    <ArrowUpRight size={16} aria-hidden="true" />
+                </span>
             </span>
         </a>
     );

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import type { PublicNameRecord } from '@/lib/publicNames';
 import type { DayKey } from '@/types';
+import { catalogNameLink } from '@/lib/catalogNameLink';
 import { namingBirthdayLinks } from '@/data/babyNaming';
 import { meaningDiscoverySeeds } from '@/data/meaningDiscovery';
 import { FavoriteButton, trackNaming } from './NamingProvider';
@@ -41,7 +42,7 @@ export function NameBrowser({
 }) {
     const [search, setSearch] = useState('');
     const [query, setQuery] = useState('');
-    const [day, setDay] = useState<string>(remoteDay ?? 'all');
+    const [day, setDay] = useState<DayKey | 'all'>(remoteDay ?? 'all');
     const [letter, setLetter] = useState('all');
     const [style, setStyle] = useState('all');
     const [page, setPage] = useState(1);
@@ -144,7 +145,7 @@ export function NameBrowser({
                             .toLowerCase()
                             .includes(search.trim().toLowerCase())) &&
                     (day === 'all' ||
-                        item.suitableDays?.includes(day as DayKey)) &&
+                        item.suitableDays?.includes(day)) &&
                     (letter === 'all' || firstLetter(item.name) === letter) &&
                     (style === 'all' || item.style === style),
             ),
@@ -196,7 +197,7 @@ export function NameBrowser({
                             value={day}
                             disabled={!!remoteDay}
                             onChange={(event) => {
-                                setDay(event.target.value);
+                                setDay(event.target.value as DayKey | 'all');
                                 setPage(1);
                             }}
                         >
@@ -316,7 +317,7 @@ export function NameBrowser({
                             <FavoriteButton name={item.name} kind={item.kind} />
                             {item.kind !== 'nickname' && (
                                 <Link
-                                    href={`/name-check?name=${encodeURIComponent(item.name)}&source=catalog`}
+                                    href={catalogNameLink(item.name, day)}
                                     data-track="funnel.search.name_analyze"
                                 >
                                     วิเคราะห์ชื่อนี้

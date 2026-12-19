@@ -2,6 +2,8 @@
 
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import ReviewBadge from '@/components/ReviewBadge';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
+import { catalogNameLink } from '@/lib/catalogNameLink';
 import UserStatsBadge from '@/components/UserStatsBadge';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -51,7 +53,7 @@ export function SearchDataSourceNotice({ dataSource }: { dataSource?: 'database'
     return <p role="status" className="mx-auto mb-4 max-w-3xl rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left text-sm leading-relaxed text-amber-900">กำลังแสดงรายชื่อสำรอง เนื่องจากเชื่อมต่อฐานข้อมูลไม่ได้ จำนวนที่เห็นยังไม่ใช่รายชื่อทั้งหมด กรุณาลองโหลดหน้าใหม่อีกครั้ง</p>;
 }
 
-export function NameRow({ name, englishName, englishNameStatus, englishNameSource, pronunciation, pronunciationVariants = [], pronunciationStatus, meaning, meaningStatus, createdAt, numerology, suitableDays, rowIndex }: SearchName & { rowIndex: number }) {
+export function NameRow({ name, englishName, englishNameStatus, englishNameSource, pronunciation, pronunciationVariants = [], pronunciationStatus, meaning, meaningStatus, createdAt, numerology, suitableDays, rowIndex, day }: SearchName & { rowIndex: number; day?: DayKey }) {
     const [isExpanded, setIsExpanded] = useState(false);
     const visibleEnglishName = englishNameStatus === 'rejected' ? undefined : englishName;
     const suitability = useMemo(() => {
@@ -234,7 +236,7 @@ export function NameRow({ name, englishName, englishNameStatus, englishNameSourc
                             </div>
 
                             <Link prefetch={false}
-                                href={`/name-check?name=${encodeURIComponent(name)}&source=catalog`}
+                                href={catalogNameLink(name, day)}
                                 data-track="funnel.search.name_analyze"
                                 className="inline-flex min-h-11 items-center justify-center rounded-lg bg-amber-400 px-4 py-2 font-bold text-slate-950 transition-colors hover:bg-amber-300"
                                 onClick={(event) => event.stopPropagation()}
@@ -541,6 +543,8 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
     }, [hasInitialStats]);
 
     const gradeStats = !isLoadingNames && !namesError && total > 0 ? summary.grades : null;
+    const hasSearchFilter = selectedDay !== 'all' || selectedGender !== 'all' || selectedLetter !== 'all';
+    const resultDay = !isLoadingNames && !namesError && selectedDay !== 'all' ? selectedDay : undefined;
 
     // Count A+ names hidden beyond visible rows (for teaser row)
     const hiddenAplusCount = useMemo(() => {
@@ -1105,7 +1109,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                             ) : names.length > 0 ? (
                                 <>
                                     {names.slice(0, visibleCount).map((item, index) => (
-                                        <NameRow key={`${item.name}-${index}`} {...item} rowIndex={index} />
+                                        <NameRow key={`${item.name}-${index}`} {...item} rowIndex={index} day={resultDay} />
                                     ))}
 
                                     {/* Teaser row: show count of hidden A+ names to drive upgrade */}
@@ -1176,6 +1180,13 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                     </div>
                 )}
 
+                {hasSearchFilter && !isLoadingNames && !namesError && names.length > 0 && (
+                    <ShopRecommendations
+                        placement="search"
+                        day={resultDay}
+                        gender={selectedGender === 'all' ? undefined : selectedGender}
+                    />
+                )}
             </div>
         </SoftYellowGlowBackground>
     );

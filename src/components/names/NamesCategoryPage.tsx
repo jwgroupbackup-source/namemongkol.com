@@ -21,6 +21,7 @@ import {
 } from './NamingShell';
 import { NamingGuide } from './NamingGuide';
 import { NameBrowser } from './NameBrowser';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import styles from './naming.module.css';
 export type NamingGender = 'boys' | 'girls';
 export type NamingMode =
@@ -328,6 +329,7 @@ export async function NamesBirthdayPage({
                 />
             )}
             <DiscoveryNames day={day} />
+            <ShopRecommendations placement="birthday" day={day} gender={gender} />
             <NamingDays gender={gender} />
             <NamingCategories gender={gender} />
             <NamingGuide />

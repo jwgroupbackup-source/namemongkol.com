@@ -11,7 +11,7 @@ export const articleNumberPairs = {
     keywords: ['ศาสตร์ร้อยเรียงคู่เลข', 'คู่เลขในชื่อ', 'วิชาดาวคู่', 'ชื่อมงคล', 'ตั้งชื่อ', 'ผลรวมดี', 'พลังตัวเลข'],
     description: 'เรียนรู้ศาสตร์ร้อยเรียงคู่เลขในชื่อ มากกว่าแค่ผลรวมดี เจาะลึกวิชาดาวคู่ คู่มิตร คู่ธาตุ คู่สมพล คู่ศัตรู และเคล็ดลับเสริมดวงด้วย 3 กลุ่มคู่เลขมงคล',
     excerpt: 'เคยสงสัยไหมทำไมเปลี่ยนชื่อมาผลรวมดี 100% แต่ชีวิตยังติดขัด? คำตอบอาจอยู่ที่ "ศาสตร์ร้อยเรียงคู่เลขในชื่อ" เคล็ดลับที่หลายคนมองข้าม',
-    coverImage: '/images/articles/what-is-name-analysis.webp', // Using existing image as fallback
+    coverImage: '/images/articles/name-numerology-hidden-number-pairing.webp',
     coverImageAlt: 'ศาสตร์ร้อยเรียงคู่เลขในชื่อ',
     dateModified: '2026-05-12',
     metaTitle: 'คู่เลขในชื่อมงคล สำคัญกว่าผลรวมอย่างไร | NameMongkol',
