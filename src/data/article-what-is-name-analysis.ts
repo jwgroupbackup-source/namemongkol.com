@@ -14,7 +14,7 @@ export const articleWhatIsNameAnalysis = {
     metaTitle: 'วิเคราะห์ชื่อคืออะไร ทำไมต้องเช็กชื่อกับนามสกุล | NameMongkol',
     metaDescription: 'อธิบายการวิเคราะห์ชื่อมงคลแบบเข้าใจง่าย ครอบคลุมเลขศาสตร์ ทักษา อายตนะ 6 และนิรันดร์ศาสตร์ พร้อมเหตุผลว่าทำไมต้องเช็กชื่อกับนามสกุลร่วมกัน',
     relatedSlugs: ['free-name-analysis-numerology-guide', 'change-auspicious-name-checklist-numerology-thaksa-ayatana-surname', 'namemongkol-number-pairs', '4-pillars-of-naming', 'numerology-0-9-power-guide'],
-    coverImage: '/images/articles/what-is-name-analysis.webp',
+    coverImage: '/images/articles/What-is-name-analysis.webp',
     coverImageAlt: 'วิเคราะห์ชื่อ คืออะไร - คู่มือ 4 ศาสตร์โบราณ',
     content: `
 <article class="prose prose-invert max-w-4xl mx-auto">

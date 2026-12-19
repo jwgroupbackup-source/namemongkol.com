@@ -1,56 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Users, BarChart3, Star } from 'lucide-react';
-import { LIVE_STATS_FETCH_INIT } from './heroLiveStats';
-
-interface PublicStats {
-    totalAnalyses: number;
-    totalUsers: number;
-    avgRating: number;
-    reviewCount: number;
-}
-
-interface LiveStatsResponse {
-    success?: boolean;
-    totals?: {
-        analyses?: number;
-        members?: number;
-    };
-    stats?: Partial<PublicStats>;
-}
+import { useLiveStats } from '@/hooks/useLiveStats';
 
 export const TrustStrip = () => {
-    const [stats, setStats] = useState<PublicStats | null>(null);
-
-    useEffect(() => {
-        let isMounted = true;
-
-        const loadStats = async () => {
-            try {
-                const res = await fetch('/api/live-stats', LIVE_STATS_FETCH_INIT);
-                if (!res.ok) return;
-
-                const data = await res.json() as LiveStatsResponse;
-                if (!isMounted) return;
-
-                setStats({
-                    totalAnalyses: data.totals?.analyses ?? data.stats?.totalAnalyses ?? 0,
-                    totalUsers: data.totals?.members ?? data.stats?.totalUsers ?? 0,
-                    avgRating: data.stats?.avgRating ?? 0,
-                    reviewCount: data.stats?.reviewCount ?? 0,
-                });
-            } catch {
-                // Silent: this strip can disappear if public stats are unavailable.
-            }
-        };
-
-        loadStats();
-
-        return () => {
-            isMounted = false;
-        };
-    }, []);
+    const stats = useLiveStats();
 
     if (!stats) return null;
 

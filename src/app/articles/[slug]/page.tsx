@@ -1,10 +1,13 @@
 import { NamingNavigation } from '@/components/names/NamingShell';
+import { RelatedProduct } from '@/components/shop/RelatedProduct';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import { ChangeNameProLink, NamingArticleJourney } from '@/components/names/NamingArticleJourney';
-import { getArticleNamingJourney } from '@/lib/articleNamingJourney';
+import { getArticleNamingJourney, NAMING_ARTICLE_PROFILES } from '@/lib/articleNamingJourney';
 import { ArticleNameFilter } from '@/components/names/ArticleNameFilter';
 import nameTableStyles from '@/components/names/article-name-filter.module.css';
-import { articleAbsoluteTitle, prepareNameArticleTables, NAME_TABLE_ARTICLES } from '@/lib/articleNameTables';
+import { articleAbsoluteTitle, prepareNameArticleTables } from '@/lib/articleNameTables';
 import { getMeaningDiscoveryEntries } from '@/lib/nameMeaningCatalog';
+import { getRelatedArticles } from '@/lib/relatedArticles';
 
 import Link from 'next/link';
 import Script from 'next/script';
@@ -14,7 +17,8 @@ import { Metadata } from 'next';
 import { ArticleImage } from '@/components/ArticleImage';
 import { ArticleViewTracker } from '@/components/ArticleViewStats';
 import dynamic from 'next/dynamic';
-import { unstable_cache } from 'next/cache';
+import { cache } from 'react';
+import { getPublishedArticle, getPublishedArticles as getRelatedArticlePool } from '@/lib/publishedArticles';
 
 const ArticleShareButtons = dynamic(() => import('@/components/ArticleShareButtons').then(mod => mod.ArticleShareButtons), {
     loading: () => <div className="h-10 w-24 bg-slate-200/50 rounded-full animate-pulse" />
@@ -27,8 +31,10 @@ const ArticleCTA = dynamic(() => import('@/components/ArticleCTA').then(mod => m
 const AuraVibeWidget = dynamic(() => import('@/components/AuraVibeWidget'), {
     loading: () => <div className="h-48 bg-slate-200/50 rounded-2xl animate-pulse my-10 max-w-xl mx-auto" />
 });
-import { articles as localArticles, Article } from '@/data/articles';
+import type { Article } from '@/data/articles';
 import { celebrityEditorialSlugs } from '@/lib/celebrityNames';
+import { isEditorialArticle } from '@/lib/articlePublication';
+import { normalizeArticleBody } from '@/lib/articleValidation';
 import { ARTICLE_REDIRECT_MAP, isRedirectedArticleSlug } from '@/lib/articleRedirects';
 import {
     PALMISTRY_SLUG,
@@ -38,13 +44,6 @@ import {
     palmistryMetaOverrides,
 } from '@/data/palmistry-seo-config';
 
-const LOCAL_PRIORITY_ARTICLE_SLUGS = new Set([
-    ...NAME_TABLE_ARTICLES,
-    ...celebrityEditorialSlugs,
-    'boy-names-wednesday-night-2569',
-    'lucky-names-for-2026-grade-a-plus',
-]);
-
 // ISR: cache 24 hours, invalidate on demand via revalidateTag('articles') when admin updates
 export const revalidate = 86400;
 
@@ -52,211 +51,20 @@ type Props = {
     params: Promise<{ slug: string }>;
 };
 
-type DbArticleRow = {
-    id: string;
-    slug: string;
-    title: string;
-    excerpt: string;
-    content: string;
-    cover_image: string;
-    cover_image_alt: string | null;
-    date: string;
-    author: string;
-    category: string;
-    keywords: string[];
-    meta_title: string | null;
-    meta_description: string | null;
-    related_slugs: string[] | null;
-    toc: Article['toc'] | null;
-    faq_items: Article['faqItems'] | null;
-    date_modified: string | null;
-};
-
-type DbArticleSummaryRow = Omit<DbArticleRow, 'content' | 'related_slugs' | 'toc' | 'faq_items'>;
-
-import { supabase } from '@/utils/supabase';
 import { siteUrl } from '@/lib/seo';
 import { absoluteSiteUrl, getArticleImages, toArticleImageObject } from '@/lib/articleImageMeta';
 
-function resolveArticleCoverImage(dbImage?: string | null, localImage?: string) {
-    const image = dbImage?.trim() || '';
-
-    if (!image) return localImage || '';
-
-    const isLegacyLocalArticlePath = image.startsWith('/images/article/') || image.startsWith('/images/article-');
-    if (isLegacyLocalArticlePath && localImage) return localImage;
-
-    return image;
-}
-
-async function fetchPublishedArticlesDb(): Promise<Article[]> {
-    const { data, error } = await supabase
-        .from('articles')
-        .select('*')
-        .eq('is_published', true);
-
-    if (error || !data) return [];
-
-    const rows = data as DbArticleRow[];
-
-    return rows.map((item) => {
-        const localMatch = localArticles.find((article) => article.slug === item.slug)
-            || localArticles.find((article) => article.title === item.title);
-
-        if (localMatch && LOCAL_PRIORITY_ARTICLE_SLUGS.has(localMatch.slug)) {
-            return localMatch;
-        }
-
-        return ({
-        id: item.id,
-        slug: item.slug,
-        title: item.title,
-        excerpt: item.excerpt,
-        content: item.content || localMatch?.content || '',
-        coverImage: resolveArticleCoverImage(item.cover_image, localMatch?.coverImage),
-        coverImageAlt: item.cover_image_alt ?? localMatch?.coverImageAlt,
-        date: item.date,
-        author: item.author,
-        category: item.category,
-        keywords: item.keywords,
-        images: localMatch?.images ?? [],
-        metaTitle: item.meta_title || localMatch?.metaTitle,
-        metaDescription: item.meta_description || localMatch?.metaDescription,
-        relatedSlugs: item.related_slugs?.length ? item.related_slugs : (localMatch?.relatedSlugs ?? []),
-        toc: item.toc?.length ? item.toc : (localMatch?.toc ?? []),
-        faqItems: item.faq_items?.length ? item.faq_items : (localMatch?.faqItems ?? []),
-        dateModified: item.date_modified || localMatch?.dateModified || item.date,
-        });
-    });
-}
-
-async function fetchPublishedArticleSummariesDb(): Promise<Article[]> {
-    const { data, error } = await supabase
-        .from('articles')
-        .select('id, slug, title, excerpt, cover_image, cover_image_alt, date, author, category, keywords, meta_title, meta_description, date_modified')
-        .eq('is_published', true);
-
-    if (error || !data) return [];
-
-    const rows = data as DbArticleSummaryRow[];
-
-    return rows.map((item) => {
-        const localMatch = localArticles.find((article) => article.slug === item.slug)
-            || localArticles.find((article) => article.title === item.title);
-
-        if (localMatch && LOCAL_PRIORITY_ARTICLE_SLUGS.has(localMatch.slug)) {
-            return localMatch;
-        }
-
-        return {
-            id: item.id,
-            slug: item.slug,
-            title: item.title,
-            excerpt: item.excerpt,
-            content: '',
-            coverImage: resolveArticleCoverImage(item.cover_image, localMatch?.coverImage),
-            coverImageAlt: item.cover_image_alt ?? localMatch?.coverImageAlt,
-            date: item.date,
-            author: item.author,
-            category: item.category,
-            keywords: item.keywords ?? [],
-            images: localMatch?.images ?? [],
-            metaTitle: item.meta_title || localMatch?.metaTitle,
-            metaDescription: item.meta_description || localMatch?.metaDescription,
-            relatedSlugs: [],
-            toc: [],
-            faqItems: [],
-            dateModified: item.date_modified || localMatch?.dateModified || item.date,
-        };
-    });
-}
-
-// Cache only lightweight article summaries for related cards.
-const getPublishedArticleSummariesDb = unstable_cache(
-    fetchPublishedArticleSummariesDb,
-    ['articles-detail-summary-list'],
-    { revalidate: 86400, tags: ['articles'] }
-);
-
-async function getRelatedArticlePool(): Promise<Article[]> {
-    const dbArticles = await getPublishedArticleSummariesDb();
-    
-    // Deduplicate dbArticles by slug (keep first occurrence) just in case DB returns multiple
-    const uniqueDbArticlesMap = new Map<string, Article>();
-    for (const article of dbArticles) {
-        if (!uniqueDbArticlesMap.has(article.slug)) {
-            uniqueDbArticlesMap.set(article.slug, article);
-        }
-    }
-    const uniqueDbArticles = Array.from(uniqueDbArticlesMap.values());
-
-    const existingSlugs = new Set(uniqueDbArticles.map((article) => article.slug));
-    const existingTitles = new Set(uniqueDbArticles.map((article) => article.title));
-    const localFallback = localArticles.filter((article) => !existingSlugs.has(article.slug) && !existingTitles.has(article.title));
-    return [...uniqueDbArticles, ...localFallback]
-        .filter((article) => !isRedirectedArticleSlug(article.slug));
-}
-
-// Pre-render all known article pages at build time
 export async function generateStaticParams() {
-    try {
-        const dbArticles = await fetchPublishedArticlesDb();
-        const allSlugs = new Set([
-            ...dbArticles.map(a => a.slug),
-            ...localArticles.map(a => a.slug),
-        ]);
-        return Array.from(allSlugs)
-            .filter((slug) => !isRedirectedArticleSlug(slug))
-            .map((slug) => ({ slug }));
-    } catch {
-        // Fallback to local articles only if DB is unavailable during build
-        return localArticles
-            .filter((article) => !isRedirectedArticleSlug(article.slug))
-            .map((article) => ({ slug: article.slug }));
-    }
+    const articles = await getRelatedArticlePool();
+    return articles.map(article => article.slug)
+        .filter((slug) => !isRedirectedArticleSlug(slug))
+        .map(slug => ({ slug }));
 }
 
-// DB-first article fetch for detail page
-const getArticle = async (slug: string): Promise<Article | null> => {
-    const localMatch = localArticles.find(a => a.slug === slug);
-
-    if (localMatch && LOCAL_PRIORITY_ARTICLE_SLUGS.has(slug)) {
-        return localMatch;
-    }
-
-    const { data, error } = await supabase
-        .from('articles')
-        .select('*')
-        .eq('slug', slug)
-        .single();
-
-    if (error || !data) {
-        // Fallback to local articles
-        return localMatch || null;
-    }
-
-    // Map Supabase snake_case to Article camelCase
-    const mapped: Article = {
-        id: data.id,
-        slug: data.slug,
-        title: data.title,
-        excerpt: data.excerpt,
-        content: data.content || localMatch?.content || '',
-        coverImage: resolveArticleCoverImage(data.cover_image, localMatch?.coverImage), // Map here
-        coverImageAlt: data.cover_image_alt || localMatch?.coverImageAlt,
-        date: data.date,
-        author: data.author,
-        category: data.category,
-        keywords: data.keywords,
-        images: localMatch?.images ?? [],
-        metaTitle: data.meta_title || localMatch?.metaTitle, // Map here
-        metaDescription: data.meta_description || localMatch?.metaDescription, // Map here
-        // DB columns for these are nullable; fallback to empty
-        relatedSlugs: data.related_slugs?.length ? data.related_slugs : (localMatch?.relatedSlugs ?? []),
-        toc: data.toc?.length ? data.toc : (localMatch?.toc ?? []),
-        faqItems: data.faq_items?.length ? data.faq_items : (localMatch?.faqItems ?? []),
-        dateModified: data.date_modified || localMatch?.dateModified || data.date,
-    };
+// Metadata and the rendered article must use the same version within a request.
+const getArticle = cache(async (slug: string): Promise<Article | null> => {
+    const mapped = await getPublishedArticle(slug);
+    if (!mapped) return null;
 
     // ── Palmistry-specific SEO enrichment (single-slug gating) ──
     if (slug === PALMISTRY_SLUG) {
@@ -279,7 +87,7 @@ const getArticle = async (slug: string): Promise<Article | null> => {
     }
 
     return mapped;
-};
+});
 
 function stripHtml(value: string) {
     return value
@@ -617,9 +425,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     const { slug: rawSlug } = await params;
     const slug = decodeURIComponent(rawSlug);
 
-    // Redirect old Thai slugs to new English slugs
-    if (ARTICLE_REDIRECT_MAP[slug]) {
-        permanentRedirect(`/articles/${ARTICLE_REDIRECT_MAP[slug]}`);
+    // Only the page should send Location if a legacy URL reaches the dynamic route.
+    if (isRedirectedArticleSlug(slug)) {
+        return { alternates: { canonical: `${siteUrl}/articles/${ARTICLE_REDIRECT_MAP[slug]}` } };
     }
 
     const article = (await getArticle(slug)) as Article | null;
@@ -631,7 +439,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     }
 
     const baseUrl = siteUrl;
-    const rawImageUrl = article.coverImage;
+    const rawImageUrl = article.shareImage?.src || article.coverImage;
 
     // Dynamic OG fallback — always available when image is missing or broken
     const ogApiFallback = `${baseUrl}/api/og?variant=article&title=${encodeURIComponent(article.title)}&category=${encodeURIComponent(article.category || '')}&meta=${encodeURIComponent(article.metaDescription || article.excerpt || '')}`;
@@ -669,7 +477,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
                     url: imageUrl,
                     width: 1200,
                     height: 630,
-                    alt: article.coverImageAlt || article.title,
+                    alt: article.shareImage?.alt || article.coverImageAlt || article.title,
                 }
             ],
             type: 'article',
@@ -696,8 +504,8 @@ export default async function ArticlePage({ params }: Props) {
     const { slug: rawSlug } = await params;
     const slug = decodeURIComponent(rawSlug);
     
-    // Check redirect again here just in case generateMetadata isn't invoked (e.g. client navigation)
-    if (ARTICLE_REDIRECT_MAP[slug]) {
+    // Fallback for navigation that did not pass through next.config.ts.
+    if (isRedirectedArticleSlug(slug)) {
         permanentRedirect(`/articles/${ARTICLE_REDIRECT_MAP[slug]}`);
     }
 
@@ -730,60 +538,25 @@ export default async function ArticlePage({ params }: Props) {
     const hasBeenModified = article.dateModified && article.dateModified !== article.date;
     const isPalmistryArticle = slug === PALMISTRY_SLUG;
     const isWideMediaArticle = slug === 'boy-names-wednesday-night-2569';
-    const enhancedArticleContent = enhanceArticleContent(article.content, article.toc);
+    const enhancedArticleContent = enhanceArticleContent(normalizeArticleBody(article.content), article.toc);
     const effectiveToc = enhancedArticleContent.toc;
     const effectiveFaqItems = article.faqItems && article.faqItems.length > 0 ? article.faqItems : getFallbackFaqItems(article);
     const articleWithEffectiveEnhancements = { ...article, toc: effectiveToc, faqItems: effectiveFaqItems };
     const normalizedArticleHtml = normalizeArticleContentHtml(
         enhancedArticleContent.content,
         article,
-        !LOCAL_PRIORITY_ARTICLE_SLUGS.has(article.slug)
+        !isEditorialArticle(article.slug)
     );
     const nameTables = await prepareNameArticleTables(normalizedArticleHtml, slug, getMeaningDiscoveryEntries);
     const articleContentHtml = nameTables.html;
+    const namingProfile = NAMING_ARTICLE_PROFILES[article.slug];
 
     // ── Reading time estimate ──
     const plainText = enhancedArticleContent.content.replace(/<[^>]*>/g, '');
     const wordCount = plainText.split(/\s+/).filter(Boolean).length;
     const readingTimeMinutes = Math.max(1, Math.ceil(wordCount / 200)); // ~200 words/min for Thai
 
-    // ── Get related articles (prioritize manual relatedSlugs, then fall back to category) ──
-    let relatedArticles: Article[] = [];
-    const relatedPool = await getRelatedArticlePool();
-
-    if (article.relatedSlugs && article.relatedSlugs.length > 0) {
-        relatedArticles = relatedPool.filter(a => article.relatedSlugs?.includes(a.slug));
-    }
-
-    // Fill up with category matches if needed
-    if (relatedArticles.length < 3) {
-        const categoryMatches = relatedPool.filter(a =>
-            a.category === article.category &&
-            a.slug !== slug &&
-            !relatedArticles.some(r => r.slug === a.slug)
-        );
-        relatedArticles = [...relatedArticles, ...categoryMatches].slice(0, 3);
-    }
-
-    if (relatedArticles.length < 3) {
-        const articleKeywords = new Set((article.keywords || []).map((keyword) => keyword.toLowerCase()));
-        const keywordMatches = relatedPool
-            .filter((candidate) =>
-                candidate.slug !== slug &&
-                !relatedArticles.some((related) => related.slug === candidate.slug) &&
-                (candidate.keywords || []).some((keyword) => articleKeywords.has(keyword.toLowerCase()))
-            )
-            .sort((a, b) => {
-                const aScore = (a.keywords || []).filter((keyword) => articleKeywords.has(keyword.toLowerCase())).length;
-                const bScore = (b.keywords || []).filter((keyword) => articleKeywords.has(keyword.toLowerCase())).length;
-                return bScore - aScore;
-            });
-
-        relatedArticles = [...relatedArticles, ...keywordMatches].slice(0, 3);
-    }
-    
-    // Final safety measure to ensure no duplicate keys are rendered
-    relatedArticles = Array.from(new Map(relatedArticles.map(a => [a.slug, a])).values());
+    const relatedArticles = getRelatedArticles(article, await getRelatedArticlePool());
     
     const schemaKeywords = (article.keywords || []).slice(0, 8);
     const articleEntityTopics = [
@@ -1047,7 +820,7 @@ export default async function ArticlePage({ params }: Props) {
                     </div>
 
                     {/* Table of Contents — enhanced with numbered sections for long articles */}
-                    {nameTables.total > 0 && <ArticleNameFilter groups={nameTables.groups} total={nameTables.total} unique={nameTables.unique} suitable={nameTables.suitable} monday={slug === NAME_TABLE_ARTICLES[0]} />}
+                    {nameTables.total > 0 && <ArticleNameFilter groups={nameTables.groups} total={nameTables.total} unique={nameTables.unique} suitable={nameTables.suitable} day={nameTables.day} />}
                     {effectiveToc && effectiveToc.length > 0 && (
                         <nav className="bg-gradient-to-br from-[#f0f0f8] to-[#e8e8f4] rounded-2xl p-6 mb-10 border border-slate-200 shadow-md" aria-label="สารบัญบทความ">
                             <h2 className="text-lg font-bold text-[#1a1a3e] mb-5 flex items-center gap-2">
@@ -1080,7 +853,6 @@ export default async function ArticlePage({ params }: Props) {
                     {nameTables.total === 0 && !celebrityEditorialSlugs.includes(slug) && <ArticleEnhancementBlock article={articleWithEffectiveEnhancements} />}
 
                     {/* Content */}
-                    {/* Content */}
                     <article className={`${isWideMediaArticle ? "prose-headings:max-w-3xl prose-headings:mx-auto prose-p:max-w-3xl prose-p:mx-auto prose-ul:max-w-3xl prose-ul:mx-auto prose-ol:max-w-3xl prose-ol:mx-auto prose-blockquote:max-w-3xl prose-blockquote:mx-auto" : ""} article-rich-content prose prose-lg max-w-none text-[#5a5a82] prose-headings:text-[#1a1a3e] prose-a:text-amber-600 prose-strong:text-[#1a1a3e] prose-blockquote:border-amber-400 prose-blockquote:bg-amber-50 prose-blockquote:not-italic prose-blockquote:py-1 prose-blockquote:text-[#1a1a3e]`}>
                         <p className="lead rounded-2xl border border-amber-500/30 bg-amber-50 p-5 text-xl font-medium text-[#1a1a3e] shadow-sm leading-relaxed">
                             {article.excerpt}
@@ -1089,6 +861,12 @@ export default async function ArticlePage({ params }: Props) {
                         <div id={nameTables.total ? 'article-name-tables' : undefined} className={nameTables.total ? nameTableStyles.content : undefined} dangerouslySetInnerHTML={{ __html: articleContentHtml }} />
                     </article>
                     {nameTables.total > 0 && <NamingArticleJourney slug={article.slug} />}
+                    {(namingProfile?.day || namingProfile?.gender) && (
+                        <ShopRecommendations placement="name_article" day={namingProfile.day} gender={namingProfile.gender} />
+                    )}
+                    {['lucky-phone-numbers-guide-2569', 'auspicious-phone-number-guide-2026', 'most-accurate-phone-number-analysis-2026'].includes(article.slug) && (
+                        <ShopRecommendations placement="phone_article" />
+                    )}
 
                     {/* Aura Vibe Widget — Mid-Article (คั่นระหว่างเนื้อหากับ FAQ) */}
                     {!celebrityEditorialSlugs.includes(slug) && <AuraVibeWidget />}
@@ -1189,6 +967,8 @@ export default async function ArticlePage({ params }: Props) {
                         <span className="text-[#5a5a82] font-medium">แชร์บทความนี้</span>
                         <ArticleShareButtons title={article.title} slug={article.slug} />
                     </div>
+
+                    {article.slug === 'auspicious-colors-2569-guide' && <RelatedProduct topic="colors" />}
 
                     {/* Related Articles Section */}
                     {relatedArticles.length > 0 && (

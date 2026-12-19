@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { PhoneAnalysisResult as IPhoneAnalysisResult } from '@/utils/analyzePhone';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import { Activity, Brain, Heart, Share2, Skull, Crown, TrendingUp, Clover, Eye, Facebook, Link as LinkIcon, Check, Copy, Search } from 'lucide-react';
 import type { PhoneAiAnalysis } from '@/types';
 import { PhoneAiAnalysisSection } from '@/components/PhoneAiAnalysisSection';
@@ -470,6 +471,8 @@ export const PhoneAnalysisResult: React.FC<PhoneAnalysisResultProps> = ({
                     hasResult={true}
                 />
             )}
+
+            <ShopRecommendations placement="phone_result" />
 
             {/* Share Section with Hero Banner */}
             <div className="pt-8 space-y-4">

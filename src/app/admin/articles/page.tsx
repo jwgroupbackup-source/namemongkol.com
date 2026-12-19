@@ -9,6 +9,8 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { articles as localArticles } from '@/data/articles';
 import { revalidateArticles } from '@/app/actions/revalidateArticles';
+import { isArticlePlaceholder } from '@/lib/articleValidation';
+import { isRedirectedArticleSlug } from '@/lib/articleRedirects';
 
 // Define Article Type locally or import from types if verified
 interface Article {
@@ -198,6 +200,17 @@ export default function AdminArticlesPage() {
 
             // Validation: Slug unique
             const slugToCheck = (currentArticle.slug || generateSlug(currentArticle.title)).trim();
+            if (!slugToCheck || isRedirectedArticleSlug(slugToCheck)) {
+                setFormError('กรุณากำหนด Slug ที่ไม่ว่างและไม่ได้เปลี่ยนเส้นทางไปบทความอื่น');
+                return;
+            }
+            if (currentArticle.is_published !== false && (
+                isArticlePlaceholder(slugToCheck, currentArticle.title)
+                || isArticlePlaceholder(slugToCheck, currentArticle.content)
+            )) {
+                setFormError('กรุณาใส่ชื่อและเนื้อหาบทความก่อนเผยแพร่ โดยไม่ใช้ Slug แทนข้อความ');
+                return;
+            }
             const duplicate = articles.find(a => a.slug === slugToCheck && a.id !== currentArticle.id);
             if (duplicate) {
                 setFormError('Slug ซ้ำกับบทความอื่น กรุณาเปลี่ยน');

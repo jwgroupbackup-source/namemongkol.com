@@ -30,7 +30,8 @@ describe('/search SEO pillar content', () => {
         expect(clientSource).toContain('createPublicNamesRequestUrl(filters, page, options.featuredSeed)');
         expect(clientSource).not.toContain('pagesToFetch');
         expect(requestCacheSource).toContain("limit: '50'");
-        expect(clientSource).toContain('<NameRow key={`${item.name}-${index}`} {...item} rowIndex={index} />');
+        expect(clientSource).toContain('<NameRow key={`${item.name}-${index}`} {...item} rowIndex={index} day={resultDay} />');
+        expect(clientSource).toContain('href={catalogNameLink(name, day)}');
         expect(clientSource).toContain('{resultTotal.toLocaleString');
         expect(clientSource).toContain('ชื่อในฐานข้อมูลล่าสุด');
         expect(clientSource.indexOf('requestNamesPage(nextLoadedPage + 1)'))

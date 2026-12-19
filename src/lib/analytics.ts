@@ -16,6 +16,7 @@ const DEDUPE_WINDOW_MS = 2000;
 const BATCH_FLUSH_MS = 10_000;
 const CRITICAL_FLUSH_MS = 1_000;
 const MAX_BATCH_SIZE = 10;
+const SHOP_PREFIX = 'funnel.shop.';
 const ALWAYS_TRACK_KEYWORDS = [
     'analyze',
     'submit',
@@ -71,13 +72,20 @@ function getSessionId(): string {
     return 'unknown';
 }
 
-function postAnalyticsBatch(batch: AnalyticsEventPayload[]): void {
+function postAnalyticsBatch(batch: AnalyticsEventPayload[], preferBeacon = false): void {
     if (batch.length === 0) return;
+
+    const body = JSON.stringify({ events: batch.map(event => ({ ...event, user_id: event.user_id ?? _cachedUserId })) });
+    const hasShopClick = batch.some(event => event.button_key.toLowerCase().startsWith(SHOP_PREFIX));
+    // A same-origin Referer could include a name or phone query. Beacons cannot suppress it.
+    if (preferBeacon && !hasShopClick && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function'
+        && navigator.sendBeacon('/api/analytics/ingest', new Blob([body], { type: 'application/json' }))) return;
 
     fetch('/api/analytics/ingest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ events: batch }),
+        body,
+        ...(hasShopClick ? { referrerPolicy: 'no-referrer' as const } : {}),
         keepalive: true,
     }).catch(() => {
         // Silently fail — analytics should never block UX
@@ -92,7 +100,7 @@ function flushEvents(): void {
     const batch = _eventQueue.splice(0, MAX_BATCH_SIZE);
     // Auth initialization may wait on a token refresh. Never hold events outside
     // the queue while waiting for it: an OAuth navigation would lose that batch.
-    postAnalyticsBatch(batch.map(event => ({ ...event, user_id: event.user_id ?? _cachedUserId })));
+    postAnalyticsBatch(batch);
     if (_eventQueue.length > 0) scheduleFlush(CRITICAL_FLUSH_MS);
 }
 
@@ -102,12 +110,8 @@ function flushEventsBestEffort(): void {
     _flushDeadline = 0;
     while (_eventQueue.length > 0) {
         const batch = _eventQueue.splice(0, MAX_BATCH_SIZE);
-        const body = JSON.stringify({ events: batch.map(event => ({ ...event, user_id: event.user_id ?? _cachedUserId })) });
         try {
-            if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function'
-                && navigator.sendBeacon('/api/analytics/ingest', new Blob([body], { type: 'application/json' }))) continue;
-            fetch('/api/analytics/ingest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true })
-                .catch(() => { /* Best effort. */ });
+            postAnalyticsBatch(batch, true);
         } catch { /* Analytics must never block navigation. */ }
     }
 }
@@ -160,12 +164,16 @@ export async function trackEvent(
     options: TrackEventOptions = {},
 ): Promise<void> {
     try {
-        const pagePath = options.pagePath ?? (typeof window !== 'undefined' ? window.location.pathname : '/');
-        const referrer = typeof document !== 'undefined' ? document.referrer : '';
         const normalizedKey = buttonKey.toLowerCase();
+        // The shop key already identifies the placement and product. Never attach form context.
+        const isShop = normalizedKey.startsWith(SHOP_PREFIX);
+        const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+        const pagePath = isShop ? pathname : options.pagePath ?? pathname;
+        const referrer = !isShop && typeof document !== 'undefined' ? document.referrer : '';
+        const metadata = isShop ? undefined : options.metadata;
         const isWallpaper = normalizedKey.startsWith('wallpapers.');
         const shouldAlwaysTrack = isWallpaper || ALWAYS_TRACK_KEYWORDS.some(keyword => normalizedKey.includes(keyword));
-        const dedupeKey = `${pagePath}:${buttonKey}:${options.metadata?.download_attempt_id ?? ''}:${options.metadata?.wallpaper_id ?? ''}`;
+        const dedupeKey = `${pagePath}:${buttonKey}:${metadata?.download_attempt_id ?? ''}:${metadata?.wallpaper_id ?? ''}`;
         const now = Date.now();
         const lastTrackedAt = _recentEvents.get(dedupeKey) ?? 0;
 
@@ -187,8 +195,8 @@ export async function trackEvent(
             session_id: getSessionId(),
             referrer: referrer.slice(0, 500),
             metadata: isWallpaper
-                ? { ...options.metadata, tracking_version: 2, client_occurred_at: now }
-                : options.metadata ?? {},
+                ? { ...metadata, tracking_version: 2, client_occurred_at: now }
+                : metadata ?? {},
         } satisfies AnalyticsEventPayload;
 
         ensureLifecycleFlush();

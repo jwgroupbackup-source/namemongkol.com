@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
 import type { buildWallpaperFunnel, buildWallpaperTrend } from '@/lib/wallpaperFunnel';
+import { ShopClicksPanel } from './ShopClicksPanel';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -45,6 +46,7 @@ export default function AdminAnalyticsPage() {
     const requestSequence = useRef(0);
     const [analyticsError, setAnalyticsError] = useState('');
     const [days, setDays] = useState(7);
+    const [shopRefresh, setShopRefresh] = useState(0);
     const [loading, setLoading] = useState(true);
     const [summary, setSummary] = useState<Summary | null>(null);
     const [topButtons, setTopButtons] = useState<TopButton[]>([]);
@@ -278,7 +280,8 @@ export default function AdminAnalyticsPage() {
                     </div>
 
                     <button
-                        onClick={fetchData}
+                        onClick={() => { setShopRefresh(value => value + 1); void fetchData(); }}
+                        aria-label="รีเฟรชรายงาน"
                         className="p-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-400 hover:text-white transition-colors"
                     >
                         <RefreshCw size={20} className={loading ? 'animate-spin' : ''} />
@@ -322,6 +325,8 @@ export default function AdminAnalyticsPage() {
                           </div>
                       ))}
             </div>
+
+            <ShopClicksPanel days={days} refresh={shopRefresh} />
 
             {/* ---- Two-column: Top Buttons + Daily Trend ---- */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">

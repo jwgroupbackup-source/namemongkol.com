@@ -1,12 +1,12 @@
 import type { Article } from './articles';
 import { celebrityNamesNote, celebrityNamesUpdatedAt, type CelebrityNameCase } from './celebrityNames';
 import { analyzeCelebrityName, getPublishedCelebrityNames } from '@/lib/celebrityNames';
-import { ogImageUrl, siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
 type EditorialCase = Pick<CelebrityNameCase, 'slug' | 'name' | 'surname' | 'nickname' | 'englishName' | 'source' | 'verifiedAt'>;
 
-function createCaseStudy(entry: EditorialCase, originalDate = celebrityNamesUpdatedAt): Article {
+function createCaseStudy(entry: EditorialCase, originalDate = celebrityNamesUpdatedAt): Article & { shareCard: Record<string, string> } {
     const result = analyzeCelebrityName(entry);
     const fullName = `${entry.name} ${entry.surname}`;
     const displayName = entry.nickname === entry.name ? fullName : `${entry.nickname} ${fullName}`;
@@ -19,8 +19,13 @@ function createCaseStudy(entry: EditorialCase, originalDate = celebrityNamesUpda
         id: `case-${entry.slug}`, slug: entry.slug, title, excerpt,
         metaTitle: `วิเคราะห์ชื่อ ${displayName} พร้อมผังตัวเลข`,
         metaDescription: `ดูวิธีคำนวณชื่อ ${entry.name} ผลรวม ${result.nameSum} เกรด ${result.nameGrade} พร้อมแยกนามสกุล ผลรวมชื่อเต็ม ${result.fullNameSum} และแหล่งยืนยันตัวบุคคล`,
-        coverImage: ogImageUrl({ variant: 'celebrity', title: fullName, subtitle: `ผลรวมชื่อ ${result.nameSum} · เกรด ${result.nameGrade} เฉพาะชื่อ · ชื่อเต็ม ${result.fullNameSum}`, tag: 'ผลคำนวณตามเกณฑ์ NameMongkol' }),
-        coverImageAlt: `ผังสรุปผลรวมชื่อ ${entry.name} ${result.nameSum} และชื่อเต็ม ${result.fullNameSum} ตามเกณฑ์ NameMongkol`,
+        coverImage: `/images/articles/cover-${entry.slug}.webp`,
+        coverImageAlt: `ภาพประกอบบทความวิเคราะห์ชื่อ ${displayName} ผลรวมชื่อ ${result.nameSum}`,
+        shareImage: {
+            src: staticOgUrl(entry.slug),
+            alt: `ผังสรุปผลรวมชื่อ ${entry.name} ${result.nameSum} และชื่อเต็ม ${result.fullNameSum} ตามเกณฑ์ NameMongkol`,
+        },
+        shareCard: { variant: 'celebrity', title: fullName, subtitle: `ผลรวมชื่อ ${result.nameSum} · เกรด ${result.nameGrade} เฉพาะชื่อ · ชื่อเต็ม ${result.fullNameSum}`, tag: 'ผลคำนวณตามเกณฑ์ NameMongkol' },
         date: originalDate, dateModified: celebrityNamesUpdatedAt, reviewedAt: entry.verifiedAt,
         author: 'ทีมงาน NameMongkol', category: 'วิเคราะห์ชื่อคนดัง',
         keywords: [`วิเคราะห์ชื่อ ${fullName}`, `ผลรวมชื่อ ${entry.name}`, 'ชื่อคนดัง', 'เกรดชื่อเดี่ยว'],
@@ -81,7 +86,7 @@ function createCaseStudy(entry: EditorialCase, originalDate = celebrityNamesUpda
 export const celebrityNameArticles = getPublishedCelebrityNames().map(entry => createCaseStudy(entry));
 
 /** Preserve existing URLs, but replace unverified success claims and hand-written scores. */
-export const revisedCelebrityArticles: Article[] = [
+export const revisedCelebrityArticles = [
     createCaseStudy({
         slug: 'case-study-khemanit-name-analysis', name: 'เขมนิจ', surname: 'จามิกรณ์', nickname: 'แพนเค้ก', englishName: '',
         source: { title: 'รายการเปิดโลกเปิดเล่ม: แพนเค้ก เขมนิจ จามิกรณ์ จาก Thai PBS', url: 'https://www.thaipbs.or.th/program/OpenBook/episodes/33557' }, verifiedAt: celebrityNamesUpdatedAt,

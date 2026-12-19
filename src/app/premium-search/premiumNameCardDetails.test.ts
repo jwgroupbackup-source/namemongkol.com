@@ -9,6 +9,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock('@/utils/supabase', () => ({ supabase: {} }));
 
 import PremiumNameCard from './components/PremiumNameCard';
+import { THAI_DAY_TO_KEY } from './premiumSearchUtils';
+import type { DayKey } from '@/types';
 import PremiumSearchLayout from './layout';
 import { mergePremiumNameDetails, parsePremiumNames, type PremiumNameData } from '@/utils/premiumDataParser';
 
@@ -20,9 +22,9 @@ const baseName: PremiumNameData = {
     gender: 'neutral',
 };
 
-const renderCard = (item: PremiumNameData, isUnlocked: boolean) => renderToStaticMarkup(
+const renderCard = (item: PremiumNameData, isUnlocked: boolean, day?: DayKey) => renderToStaticMarkup(
     createElement(PremiumSearchLayout, null,
-        createElement(PremiumNameCard, { item, isUnlocked }),
+        createElement(PremiumNameCard, { item, isUnlocked, day }),
     ),
 );
 
@@ -59,6 +61,13 @@ describe('premium name enrichment and cards', () => {
         expect(html).not.toContain('รอตรวจสอบ');
         expect(html).toContain('กาน-นะ');
         expect(html).toContain('เป็นที่รัก');
+    });
+
+    it('passes only a selected day to analysis without inferring it from the name', () => {
+        const href = `/name-check?name=${encodeURIComponent(baseName.name)}&amp;source=catalog`;
+        expect(renderCard(baseName, true, THAI_DAY_TO_KEY['จันทร์'])).toContain(`href="${href}&amp;day=monday"`);
+        expect(renderCard(baseName, true, THAI_DAY_TO_KEY.All)).toContain(`href="${href}"`);
+        expect(renderCard(baseName, false, THAI_DAY_TO_KEY['จันทร์'])).not.toContain('/name-check?');
     });
 
     it('distinguishes approved, missing, and locked details', () => {

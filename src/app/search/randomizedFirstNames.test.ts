@@ -20,6 +20,11 @@ describe('randomized first search names', () => {
         expect(sampleRandomIndexes(3, 10, () => 0)).toEqual([0, 1, 2]);
     });
 
+    it('preserves the existing shuffle order without allocating the entire range', () => {
+        expect(sampleRandomIndexes(100, 10, () => 0.5)).toEqual([50, 0, 51, 2, 52, 4, 53, 6, 54, 8]);
+        expect(sampleRandomIndexes(100_000, 3, () => 0)).toEqual([0, 1, 2]);
+    });
+
     it('selects the same names for the same seed without duplicates', () => {
         const names = Array.from({ length: 100 }, (_, index) => ({ name: String(index) }));
         const first = selectSeededRandomItems(names, 10, 'session-ก');

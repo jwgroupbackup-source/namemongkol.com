@@ -50,7 +50,9 @@ describe('search SSR and birthday landing pages', () => {
         expect(dataSource).toContain('const fetchPublicNamesDataset = cache(async () =>');
         expect(dataSource).not.toContain('export const fetchAllPublicNames = unstable_cache(');
         expect(dataSource).not.toContain('const fetchPublicNamesCatalog = unstable_cache(');
-        expect(dataSource.match(/unstable_cache\(/g)).toHaveLength(1);
+        // Only bounded row pages and a small invalidation token enter Next's cache.
+        expect(dataSource).toContain('const getPublicNamesGeneration = unstable_cache(');
+        expect(dataSource.match(/unstable_cache\(/g)).toHaveLength(2);
         expect(dataSource).toContain("row.publication_status !== 'hidden'");
     });
 

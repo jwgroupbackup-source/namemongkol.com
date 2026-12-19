@@ -22,6 +22,7 @@ import { formatThaiBirthDate, ThaiDateResult } from '@/utils/thaiDateUtils';
 import { calculateEffectiveCredits } from '@/utils/credits';
 import { consumePremiumSurnamePrefill } from '@/utils/premiumAnalysisPrefill';
 import { SearchableSelect } from '@/components/SearchableSelect';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
 import { LEGACY_PREMIUM_COST as PREMIUM_ANALYSIS_COST, pendingPremiumAnalysisRequest, premiumAnalysisAttempt, premiumAnalysisInputSchema, premiumAnalysisLastRequestKey } from '@/lib/premiumAnalysisRequest';
 
@@ -80,7 +81,8 @@ export default function PremiumAnalysisPage() {
     const [surname, setSurname] = useState('');
     const [birthDate, setBirthDate] = useState('');
     const [birthTime, setBirthTime] = useState('');
-    const [gender, setGender] = useState<'male' | 'female'>('male');
+    const [selectedGender, setGender] = useState<'male' | 'female'>();
+    const gender = selectedGender ?? 'male';
     const [focus, setFocus] = useState<FocusTopic>('WEALTH');
 
     const [results, setResults] = useState<PremiumResult[]>([]);
@@ -904,6 +906,10 @@ export default function PremiumAnalysisPage() {
                         }`}>
                         {!hasAnalyzed ? formContent : resultsContent}
                     </div>
+
+                    {hasAnalyzed && results.length > 0 && !isLoading && (
+                        <ShopRecommendations placement="premium_analysis" day={astrologicalDay} gender={selectedGender} />
+                    )}
 
                     {/* ==================== SEO CONTENT SECTION (Below the Fold) ==================== */}
                     {!hasAnalyzed && (

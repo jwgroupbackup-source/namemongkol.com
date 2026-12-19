@@ -1,4 +1,5 @@
 import { Metadata } from 'next';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import Link from 'next/link';
 import { siteUrl } from '@/lib/seo';
 import { mondayGirlNames } from '@/data/mondayGirlNames';
@@ -165,37 +166,43 @@ export default function MondayGirlNamesPage() {
                             รวมไอเดียตั้งชื่อลูกสาวเกิดวันจันทร์ 2569 (ไม่มีสระ)
                         </h2>
                         
-                        <DayNameTable 
+                        <DayNameTable
+                            day="monday"
                             title="1. ชื่อมงคล ความหมายดีเลิศ" 
                             description="กลุ่มชื่อที่มีความหมายโดยรวมเป็นสิริมงคล นำพาสิ่งดีๆ เข้ามาในชีวิต"
                             names={auspiciousNames} 
                         />
                         
-                        <DayNameTable 
+                        <DayNameTable
+                            day="monday"
                             title="2. เสริมเสน่ห์ เมตตามหานิยม" 
                             description="กลุ่มชื่อที่ช่วยให้เป็นที่รัก น่าเอ็นดู มักมีผู้อุปถัมภ์ค้ำชู (เน้นอักษรวรรคศรี และมนตรี)"
                             names={charmNames} 
                         />
 
-                        <DayNameTable 
+                        <DayNameTable
+                            day="monday"
                             title="3. เสริมความรู้ ปัญญา และความก้าวหน้า" 
                             description="กลุ่มชื่อที่มีความหมายเกี่ยวกับความฉลาดหลักแหลม นักปราชญ์ และความสำเร็จในการเรียน/การงาน"
                             names={wisdomNames} 
                         />
 
-                        <DayNameTable 
+                        <DayNameTable
+                            day="monday"
                             title="4. เสริมโชคลาภ และความมั่นคง" 
                             description="กลุ่มชื่อที่เสริมเรื่องความมั่งคั่ง ทรัพย์สินเงินทอง (เน้นอักษรวรรคมูละ)"
                             names={wealthNames} 
                         />
 
-                        <DayNameTable 
+                        <DayNameTable
+                            day="monday"
                             title="5. ชื่อสั้น 2 พยางค์ น่ารัก จำง่าย" 
                             description="เหมาะสำหรับคุณพ่อคุณแม่ที่ชอบชื่อสั้นๆ กระชับ แต่ยังคงความหมายที่เป็นมงคล"
                             names={shortNames} 
                         />
 
-                        <DayNameTable 
+                        <DayNameTable
+                            day="monday"
                             title="6. ชื่อสุดเก๋ ไร้สระแบบ 100%" 
                             description="กลุ่มชื่อที่พึ่งพาพยัญชนะล้วน หลีกเลี่ยงสระได้อย่างสมบูรณ์แบบ แต่อ่านออกมาแล้วไพเราะ"
                             names={noVowelNames} 
@@ -208,7 +215,7 @@ export default function MondayGirlNamesPage() {
                             วิธีเลือกชื่อให้เข้ากับนามสกุล
                         </h2>
                         <p className="text-amber-800 mb-6">
-                            ได้ชื่อที่ถูกใจแล้ว อย่าเพิ่งด่วนตัดสินใจนำไปใช้นะครับ! ชื่อที่ดีที่สุดจะต้องเหมาะสมและส่งเสริมกับ <strong>"นามสกุล"</strong> ของคุณด้วย 
+                            ได้ชื่อที่ถูกใจแล้ว อย่าเพิ่งด่วนตัดสินใจนำไปใช้นะครับ! ชื่อที่ดีที่สุดจะต้องเหมาะสมและส่งเสริมกับ <strong>“นามสกุล”</strong> ของคุณด้วย
                             เราขอแนะนำให้นำชื่อที่คุณเลือกจากตารางด้านบน มาตรวจสอบผลรวมเลขศาสตร์กับนามสกุลผ่านระบบของเรา
                         </p>
                         <div className="flex flex-wrap gap-4">
@@ -223,6 +230,7 @@ export default function MondayGirlNamesPage() {
                             </Link>
                         </div>
                     </div>
+                    <ShopRecommendations placement="birthday" day="monday" gender="girls" />
                 </div>
             </section>
 

@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import type { PublicNameRecord } from './publicNames';
 import { prepareReviewedNames } from './reviewedNames';
-import { ogImageUrl, siteUrl } from './seo';
+import { siteUrl, staticOgUrl } from './seo';
 import { meaningDiscoverySeeds, meaningGroups } from '@/data/meaningDiscovery';
 export { meaningDiscoverySeeds, meaningGroups } from '@/data/meaningDiscovery';
 const seedSet = new Set(meaningDiscoverySeeds);
@@ -74,7 +74,7 @@ export function nameMeaningMetadata(model: NameMeaningModel): Metadata {
     const description = model.entry
         ? `${model.name} หมายถึง ${model.entry.meaning} อ่านข้อมูลคำอ่าน แหล่งข้อมูล และชื่อที่เกี่ยวข้อง โดยแยกความหมายออกจากเลขศาสตร์`.slice(0, 180)
         : `ยังไม่มีความหมายชื่อ ${model.name} ที่พร้อมเผยแพร่ในชุดหน้าความหมายที่คัดเลือกนี้ เลือกดูชื่ออื่นหรือไปยังเครื่องมือวิเคราะห์ชื่อ`;
-    const image = ogImageUrl({ variant: 'article', title, subtitle: 'ความหมาย คำอ่าน และที่มาของข้อมูล', tag: 'ความหมายชื่อ' });
+    const image = staticOgUrl(model.indexable ? `meaning-${model.name}` : 'meaning');
     return {
         title, description, alternates: { canonical: siteUrl + model.path },
         robots: { index: model.indexable, follow: true },

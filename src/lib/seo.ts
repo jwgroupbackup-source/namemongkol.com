@@ -32,6 +32,10 @@ export function canonicalUrl(path: string = ''): string {
     return `${siteUrl}${path}`;
 }
 
+export function staticOgUrl(card: string): string {
+    return `${siteUrl}/api/og/${encodeURIComponent(card)}.png`;
+}
+
 /**
  * Build an OG image URL using the site's OG API endpoint.
  */

@@ -56,6 +56,7 @@ export interface Article {
     content: string; // HTML or Markdown
     coverImage: string;
     coverImageAlt?: string; // Custom alt text for cover image (SEO)
+    shareImage?: ArticleImageMeta;
     date: string;
     author: string;
     category: string;
@@ -5944,79 +5945,73 @@ const articleEntries: Article[] = [
     {
         id: '3',
         slug: 'forbidden-letters-kalakini',
-        title: 'อักษรกาลกิณีคืออะไร? ตาราง 7 วันและวิธีตรวจชื่อ',
-        excerpt: 'อธิบายอักษรกาลกิณีตามความเชื่อทักษาปกรณ์ ตารางแยกตามวันเกิด วิธีตรวจชื่อ และข้อควรรู้ก่อนนำหลักนี้ไปใช้ประกอบการตั้งชื่อ',
-        relatedSlugs: ['4-pillars-of-naming', 'auspicious-names-by-birthday-2026', 'naming-baby-year-of-horse-2569'],
+        title: 'ตารางอักษรกาลกิณีตามวันเกิด 7 วัน พร้อมวิธีเช็กชื่อ',
+        excerpt: 'ดูอักษรที่นิยมเลี่ยงตามวันเกิด แยกพุธกลางวันกับพุธกลางคืน พร้อมตัวอย่างชื่อวันจันทร์ที่มีเสียงสระแต่ไม่มีรูปสระ',
+        relatedSlugs: ['thaksa-pakorn-naming-guide', '4-pillars-of-naming', 'auspicious-names-by-birthday-2026'],
         content: `
-            <p>ในความเชื่อตามหลักทักษาปกรณ์ <strong>"กาลกิณี"</strong> คือกลุ่มอักษรที่ผู้ยึดหลักนี้นิยมหลีกเลี่ยงตามวันเกิด ข้อมูลดังกล่าวเป็นความเชื่อทางวัฒนธรรม ไม่ใช่ข้อพิสูจน์ว่าอักษรใดจะก่อให้เกิดปัญหาสุขภาพ การเงิน หรือเหตุการณ์ในชีวิต</p>
-            
-            <h2>เช็คด่วน! อักษรกาลกิณีตามวันเกิด</h2>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 my-6">
-                <div class="bg-slate-800/50 p-4 rounded-lg border-l-4 border-red-500">
-                    <strong class="text-red-400 block mb-1">วันอาทิตย์</strong>
-                    <span class="text-slate-300">ห้าม: ศ ษ ส ห ฬ ฮ</span>
-                </div>
-                <div class="bg-slate-800/50 p-4 rounded-lg border-l-4 border-yellow-500">
-                    <strong class="text-yellow-400 block mb-1">วันจันทร์</strong>
-                    <span class="text-slate-300">ห้าม: สระทั้งหมด (อะ อา อิ อี อุ อู ฯลฯ)</span>
-                </div>
-                <div class="bg-slate-800/50 p-4 rounded-lg border-l-4 border-pink-500">
-                    <strong class="text-pink-400 block mb-1">วันอังคาร</strong>
-                    <span class="text-slate-300">ห้าม: ก ข ค ฆ ง</span>
-                </div>
-                <div class="bg-slate-800/50 p-4 rounded-lg border-l-4 border-green-500">
-                    <strong class="text-green-400 block mb-1">วันพุธ (กลางวัน)</strong>
-                    <span class="text-slate-300">ห้าม: จ ฉ ช ซ ฌ ญ</span>
-                </div>
-                <div class="bg-slate-800/50 p-4 rounded-lg border-l-4 border-gray-400">
-                    <strong class="text-gray-300 block mb-1">วันพุธ (กลางคืน)</strong>
-                    <span class="text-slate-300">ห้าม: บ ป ผ ฝ พ ฟ ภ ม</span>
-                </div>
-                <div class="bg-slate-800/50 p-4 rounded-lg border-l-4 border-orange-500">
-                    <strong class="text-orange-400 block mb-1">วันพฤหัสบดี</strong>
-                    <span class="text-slate-300">ห้าม: ด ต ถ ท ธ น</span>
-                </div>
-                <div class="bg-slate-800/50 p-4 rounded-lg border-l-4 border-sky-500">
-                    <strong class="text-sky-400 block mb-1">วันศุกร์</strong>
-                    <span class="text-slate-300">ห้าม: ย ร ล ว</span>
-                </div>
-                <div class="bg-slate-800/50 p-4 rounded-lg border-l-4 border-purple-500">
-                    <strong class="text-purple-400 block mb-1">วันเสาร์</strong>
-                    <span class="text-slate-300">ห้าม: ฎ ฏ ฐ ฑ ฒ ณ</span>
-                </div>
+            <h2 id="article-section-1">วันเกิดของคุณตรงกับอักษรกาลกิณีตัวไหนบ้าง</h2>
+            <p>เลือกแถวตามวันเกิด แล้วเทียบกับ<strong>ทุกตัวที่เขียนในชื่อ</strong> เช่น คนเกิดวันอังคารที่ชื่อ “ธนกร” จะพบ ก แม้ชื่อจะขึ้นต้นด้วย ธ ถ้าอยากให้ระบบช่วยไล่ทีละตัว ให้ <a href="/name-check">เช็กชื่อฟรีตามวันเกิด</a> แล้วดูช่อง “กาลกิณี” ในผังทักษา</p>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm sm:text-base">
+                    <caption>อักษรที่นิยมเลี่ยงตามทักษา แยกวันพุธเป็น 2 ช่วง</caption>
+                    <thead><tr><th scope="col">วันเกิด</th><th scope="col">อักษรกาลกิณี</th></tr></thead>
+                    <tbody>
+                        <tr><th scope="row">อาทิตย์</th><td>ศ ษ ส ห ฬ ฮ</td></tr>
+                        <tr><th scope="row">จันทร์</th><td>รูปสระ อ และเครื่องหมาย <a href="#monday-marks">ดูรายการ</a></td></tr>
+                        <tr><th scope="row">อังคาร</th><td>ก ข ค ฆ ง</td></tr>
+                        <tr><th scope="row">พุธกลางวัน</th><td>จ ฉ ช ซ ฌ ญ</td></tr>
+                        <tr><th scope="row">พุธกลางคืน</th><td>บ ป ผ ฝ พ ฟ ภ ม</td></tr>
+                        <tr><th scope="row">พฤหัสบดี</th><td>ด ต ถ ท ธ น</td></tr>
+                        <tr><th scope="row">ศุกร์</th><td>ย ร ล ว</td></tr>
+                        <tr><th scope="row">เสาร์</th><td>ฎ ฏ ฐ ฑ ฒ ณ</td></tr>
+                    </tbody>
+                </table>
             </div>
+            <p>ตารางนี้ยึดเกณฑ์ของหน้าตรวจชื่อ NameMongkol แต่ละตำราอาจนับอักษรและเครื่องหมายต่างกัน</p>
 
-            <div class="my-8 text-center">
-                <p class="text-lg mb-4">ไม่แน่ใจว่าชื่อของคุณมีกาลกิณีหรือไม่?</p>
-                <a href="/name-analysis" class="inline-flex items-center gap-2 px-8 py-3 bg-red-600 hover:bg-red-500 text-white rounded-full transition-transform hover:scale-105 shadow-lg shadow-red-900/20 font-bold">
-                    เช็คชื่อมงคลและกาลกิณี
-                </a>
-            </div>
+            <h2 id="wednesday-time">เกิดวันพุธตอนตีห้าหรือหกโมงเย็น เลือกวันไหน</h2>
+            <p>เกณฑ์นี้เริ่มวันใหม่เวลา 06:00 น. ถ้าเกิดก่อนหกโมงเช้าให้ย้อนหนึ่งวันตามปฏิทิน แล้วดูช่วงเวลาต่อไปนี้</p>
+            <ul>
+                <li>พุธ 00:00–05:59 น. เลือก <strong>วันอังคาร</strong></li>
+                <li>พุธ 06:00–17:59 น. เลือก <strong>พุธกลางวัน</strong></li>
+                <li>พุธ 18:00 น. ถึงพฤหัสบดี 05:59 น. เลือก <strong>พุธกลางคืน</strong></li>
+                <li>ตั้งแต่พฤหัสบดี 06:00 น. เริ่มนับเป็น <strong>วันพฤหัสบดี</strong></li>
+            </ul>
+            <p>ลองเทียบชื่อ “มานะ” ถ้าเกิดวันพุธเวลา 17:59 น. จะไม่พบอักษรในแถวพุธกลางวัน แต่ถ้าเกิดเวลา 18:00 น. จะพบ ม ในแถวพุธกลางคืน</p>
 
-            <h2>วิธีแก้ไขหากชื่อมีกาลกิณี</h2>
-            <p>หากชื่อเดิมมีกาลกิณีและไม่สะดวกเปลี่ยนชื่อใหม่ตามกฎหมาย อาจพิจารณาทางเลือกดังนี้:</p>
-            <ol>
-                <li><strong>การใช้ชื่อเล่น:</strong> ให้คนรอบข้างเรียกชื่อเล่นที่เป็นมงคลแทนบ่อยๆ เพื่อแก้เคล็ด</li>
-                <li><strong>การทำบุญเสริมดวง:</strong> เน้นการทำบุญเกี่ยวกับแสงสว่าง (เช่น เติมน้ำมันตะเกียง) หรือไถ่ชีวิตโคกระบือ</li>
-                <li><strong>เปลี่ยนชื่อใหม่:</strong> หากต้องการผลลัพธ์ที่ชัดเจนและยั่งยืนที่สุด การเปลี่ยนชื่อโดยตัดอักษรกาลกิณีออกเป็นวิธีที่แนะนำที่สุด</li>
-            </ol>
+            <h2 id="monday-marks">คนเกิดวันจันทร์มีเสียงสระในชื่อได้ไหม</h2>
+            <p>ได้ ลองอ่าน “ธนกร” ว่า ทะ-นะ-กอน จะได้ยินเสียงสระ แต่เมื่อเขียนมีเพียง ธ น ก ร ส่วน “ธนา” เขียนสระ า ไว้ท้ายชื่อ จึงให้ผลต่างกัน</p>
+            <p>ระบบตรวจรูปที่ปรากฏจริงในชื่อ วงกลมประด้านล่างใช้บอกตำแหน่งของเครื่องหมายบนหรือล่างพยัญชนะ</p>
+            <ul>
+                <li>รูปสระ เช่น ะ า ◌ิ ◌ี ◌ึ ◌ื ◌ุ ◌ู โ เ แ ไ ใ ำ และ ◌ั</li>
+                <li>อักษร อ ฤ ฦ รวมถึงรูป ฤา และ ฦา</li>
+                <li>ไม้ไต่คู้ ◌็ ทัณฑฆาต ◌์ และวรรณยุกต์ ◌่ ◌้ ◌๊ ◌๋</li>
+            </ul>
+            <p>เช่น “กานต์” มีทั้งสระ า และเครื่องหมายทัณฑฆาตบน ต แม้จะไม่ได้ออกเสียง ต ก็ตาม</p>
 
-            <div class="mt-8 p-4 bg-slate-800/50 rounded-lg border border-slate-700">
-                <p class="text-sm text-slate-300 mb-2"><strong>💡 รู้หรือไม่?</strong> นอกจากชื่อแล้ว "เบอร์โทรศัพท์" ก็มีผลกับดวงชะตาเช่นกัน</p>
-                <a href="/articles/most-accurate-phone-number-analysis-2026" class="text-amber-400 hover:text-amber-300 underline text-sm">
-                    อ่านเพิ่มเติม: เจาะลึกวิเคราะห์เบอร์มงคลที่แม่นยำที่สุด 2026 
-                </a>
-            </div>
+            <h2 id="article-section-2">ถ้าพบอักษรกาลกิณีในชื่อ ต้องเปลี่ยนไหม</h2>
+            <p>ไม่จำเป็น กาลกิณีเป็นความเชื่อในทักษาปกรณ์ ผลที่พบเพียงบอกว่าอักษรตรงกับกลุ่มที่นิยมเลี่ยง ไม่ได้ทำนายว่าจะเกิดเรื่องร้ายหรือเป็นเหตุให้ต้องเปลี่ยนชื่อ</p>
+            <p>ถ้ากำลังตั้งชื่อใหม่ ลองจดชื่อที่ชอบสักสองชื่อ อ่านออกเสียงคู่กับนามสกุล แล้วให้คนในบ้านลองเขียนตาม ถ้าต้องตัดสระจนคนอ่านผิดบ่อย ลองเลือกชื่ออื่นที่ยังสื่อความหมายเดิมได้ ดูวิธีเทียบชื่อจาก <a href="/articles/thaksa-pakorn-naming-guide">ตัวอย่างการอ่านผังทักษาทั้ง 8 ภูมิ</a></p>
         `,
         coverImage: '/images/articles/kalakini-warning.webp',
-        coverImageAlt: 'อักษรกาลกิณี สิ่งต้องห้ามที่ควรรู้ก่อนตั้งชื่อ',
+        coverImageAlt: 'ตารางอักษรกาลกิณีตามวันเกิดและวิธีตรวจชื่อ',
         date: '2026-01-08',
         author: 'อ.วิเคราะห์ชื่อ',
         category: 'เกร็ดความรู้',
-        keywords: ['อักษรกาลกิณี', 'ห้ามใช้อักษร', 'ตั้งชื่อตามวันเกิด', 'ความหมายชื่อ', 'ทักษาปกรณ์'],
-        metaTitle: 'อักษรกาลกิณีคืออะไร? ตารางตามวันเกิด 7 วัน | NameMongkol',
-        metaDescription: 'ตารางอักษรกาลกิณีตามวันเกิด 7 วัน อธิบายที่มา วิธีตรวจชื่อ และข้อจำกัดของความเชื่อทักษาปกรณ์ก่อนใช้ประกอบการตั้งชื่อ',
-        dateModified: '2026-07-15'
+        keywords: ['อักษรกาลกิณีตามวันเกิด', 'ตารางกาลกิณี 7 วัน', 'กาลกิณีวันจันทร์', 'พุธกลางคืน', 'ตรวจชื่อ'],
+        metaTitle: 'อักษรกาลกิณีตามวันเกิด 7 วัน ตารางเช็กชื่อและเวลาวันพุธ',
+        metaDescription: 'เช็กอักษรกาลกิณีครบ 7 วัน แยกพุธกลางวันและพุธกลางคืน ดูว่าคนเกิดวันจันทร์ต้องนับสระและเครื่องหมายไหนบ้าง พร้อมตัวอย่างตรวจชื่อฟรี',
+        dateModified: '2026-12-19',
+        faqItems: [
+            {
+                question: 'เช็กกาลกิณีเฉพาะตัวแรกของชื่อได้ไหม',
+                answer: 'หน้าตรวจชื่อของ NameMongkol เทียบทุกตัวในชื่อกับกลุ่มอักษรของวันเกิด ถ้ากรอกนามสกุลด้วย ระบบจะแยกผลของชื่อกับนามสกุลให้ดูคนละส่วน',
+            },
+            {
+                question: 'ถ้าไม่รู้เวลาเกิดวันพุธ ควรเลือกวันไหน',
+                answer: 'ลองตรวจทั้งพุธกลางวันและพุธกลางคืนเพื่อดูว่าผลต่างกันตรงไหน หากอาจเกิดก่อน 06:00 น. ให้เทียบกับวันอังคารด้วย แล้วค่อยยืนยันจากเวลาในสูติบัตรถ้ามี',
+            },
+        ],
     },
     {
         id: '4',

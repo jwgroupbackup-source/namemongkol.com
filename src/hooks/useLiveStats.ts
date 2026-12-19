@@ -1,22 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { LIVE_STATS_FETCH_INIT } from '@/components/heroLiveStats';
+import { fetchSharedLiveStats } from '@/components/heroLiveStats';
 
 export interface LiveStats {
     totalAnalyses: number;
     totalUsers: number;
     avgRating: number;
     reviewCount: number;
-}
-
-interface LiveStatsResponse {
-    success?: boolean;
-    totals?: {
-        analyses?: number;
-        members?: number;
-    };
-    stats?: Partial<LiveStats>;
 }
 
 /**
@@ -31,10 +22,8 @@ export function useLiveStats(): LiveStats | null {
 
         const load = async () => {
             try {
-                const res = await fetch('/api/live-stats', LIVE_STATS_FETCH_INIT);
-                if (!res.ok) return;
-                const data = (await res.json()) as LiveStatsResponse;
-                if (cancelled) return;
+                const data = await fetchSharedLiveStats();
+                if (cancelled || !data.success) return;
 
                 setStats({
                     totalAnalyses: data.totals?.analyses ?? data.stats?.totalAnalyses ?? 0,

@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
+import { thaksaConfig } from '@/data/thaksa';
 import Link from 'next/link';
 import { ArrowRightLeft, CheckCircle2, ChevronRight, Layers3, ShieldCheck, Sparkles } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
@@ -33,13 +35,9 @@ import { WelcomeOffer } from '@/components/WelcomeOffer';
 import { InlineSignupCTA } from '@/components/InlineSignupCTA';
 import { SaveResultCTA } from '@/components/SaveResultCTA';
 import { SurnameNameRecommendationCTA } from '@/components/SurnameNameRecommendationCTA';
-import type { WallpaperShowcaseStat } from '@/components/WallpaperShowcase';
 import type { ArticleSectionItem } from '@/components/ArticleSection';
 
 // Dynamic Imports for heavy components below the fold or conditional
-const WallpaperShowcase = dynamic(() => import('@/components/WallpaperShowcase').then(mod => mod.WallpaperShowcase), {
-    loading: () => <div className="h-96 w-full animate-pulse bg-slate-800/50 rounded-2xl" />
-});
 const WallpaperUpsell = dynamic(() => import('@/components/WallpaperUpsell').then(mod => mod.WallpaperUpsell));
 const KnowledgeSection = dynamic(() => import('@/components/KnowledgeSection').then(mod => mod.KnowledgeSection));
 const ArticleSection = dynamic(() => import('@/components/ArticleSection').then(mod => mod.ArticleSection));
@@ -57,16 +55,12 @@ type ClientHomeProps = {
     heroHeadingLevel?: 'h1' | 'h2';
     surface?: 'home' | 'name-check';
     celebrityPreview?: React.ReactNode;
-};
-
-type HomeSectionsData = {
-    wallpapers: WallpaperShowcaseStat[];
-    articles: ArticleSectionItem[];
+    shopPreview?: React.ReactNode;
 };
 
 type HomeSectionsApiResponse = {
     success: boolean;
-    data: HomeSectionsData;
+    data: { articles: ArticleSectionItem[] };
 };
 
 type WindowWithIdleCallback = Window & {
@@ -199,18 +193,17 @@ function HomeResultPreview() {
     );
 }
 
-export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', celebrityPreview }: ClientHomeProps) {
+export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', celebrityPreview, shopPreview }: ClientHomeProps) {
     const isHomeSurface = surface === 'home';
     const [name, setName] = useState('');
     const [surname, setSurname] = useState('');
-    const [day, setDay] = useState('sunday');
+    const [selectedDay, setDay] = useState<string>();
+    // A direct link may omit the day. Keep the calculation fallback out of its recommendations.
+    const day = selectedDay ?? 'sunday';
     const [result, setResult] = useState<AnalysisResult | null>(null);
     const [loading, setLoading] = useState(false);
     const [isPremiumUnlocked, setIsPremiumUnlocked] = useState(false);
-    const [homeSectionsData, setHomeSectionsData] = useState<HomeSectionsData>({
-        wallpapers: [],
-        articles: [],
-    });
+    const [articles, setArticles] = useState<ArticleSectionItem[]>([]);
     const [homeSectionsLoading, setHomeSectionsLoading] = useState(false);
     const didInitFromParams = useRef(false);
     const didFetchHomeSections = useRef(false);
@@ -229,19 +222,17 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
             const json = (await response.json()) as HomeSectionsApiResponse;
             if (!json.success || !json.data) return;
 
-            setHomeSectionsData({
-                wallpapers: json.data.wallpapers ?? [],
-                articles: json.data.articles ?? [],
-            });
+            setArticles(json.data.articles ?? []);
         } catch {
-            // Use local defaults from each section when fetch fails.
+            // Keep the article section hidden if the request fails.
         } finally {
             setHomeSectionsLoading(false);
         }
     }, []);
 
-    const performAnalysis = useCallback(async (inputName: string, inputSurname: string, inputDay: string) => {
+    const performAnalysis = useCallback(async (inputName: string, inputSurname: string, submittedDay?: string) => {
         if (!inputName.trim()) return;
+        const inputDay = submittedDay ?? 'sunday';
 
         const { data: { user } } = await supabase.auth.getUser();
 
@@ -285,6 +276,7 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
 
         if (requestId !== analysisRequestIdRef.current) return;
 
+        setDay(submittedDay);
         setResult(newResult);
         setLoading(false);
 
@@ -324,14 +316,14 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
         const params = new URLSearchParams(window.location.search);
         const urlName = params.get('name') ?? '';
         const urlSurname = params.get('surname') ?? '';
-        const urlDay = params.get('day') ?? 'sunday';
+        const requestedDay = params.get('day');
+        const urlDay = requestedDay && Object.hasOwn(thaksaConfig, requestedDay) ? requestedDay : undefined;
         const prefillOnly = params.get('mode') === 'prefill';
 
         if (urlName) {
             setName(urlName);
             setSurname(urlSurname);
             if (prefillOnly) return;
-            setDay(urlDay);
             // Defer execution to avoid synchronous state update warning
             setTimeout(() => {
                 performAnalysis(urlName, urlSurname, urlDay);
@@ -475,6 +467,11 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
 
                         <SaveResultCTA />
 
+                        <ShopRecommendations
+                            placement={isHomeSurface ? 'home_result' : 'name_check'}
+                            day={selectedDay}
+                        />
+
                         {/* Upsell: วิเคราะห์หลายชื่อ */}
                         <BulkAnalysisUpsell currentName={result.name} />
 
@@ -513,9 +510,7 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
                 <>
                     <PetNamePromo />
                     <HomeResultPreview />
-                    <DeferredSection minHeightClassName="min-h-[640px]" intrinsicSize="640px">
-                        <WallpaperShowcase stats={homeSectionsData.wallpapers} />
-                    </DeferredSection>
+                    {shopPreview}
                     <DeferredSection minHeightClassName="min-h-[360px]" intrinsicSize="360px">
                         <BulkAnalysisBanner />
                     </DeferredSection>
@@ -567,7 +562,7 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
                     <FAQSection />
                     <DeferredSection minHeightClassName="min-h-[560px]" intrinsicSize="560px">
                         <ArticleSection
-                            articles={homeSectionsData.articles}
+                            articles={articles}
                             loading={homeSectionsLoading}
                         />
                     </DeferredSection>

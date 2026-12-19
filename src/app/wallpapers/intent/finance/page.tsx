@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import FinanceWallpaperGallery from '../../FinanceWallpaperGallery';
+import { RelatedProduct } from '@/components/shop/RelatedProduct';
 import PaidWallpaperCollection from '../../PaidWallpaperCollection';
 import { FINANCE_COLLECTION_COPY, FINANCE_FAQS, FINANCE_WALLPAPERS, FINANCE_WALLPAPER_PATH } from '@/data/financeWallpapers';
 import { paidWallpaperPath } from '@/data/paidWallpapers';
@@ -99,6 +100,7 @@ export default function FinanceWallpapersIntentPage() {
                 {FINANCE_FAQS.map(faq => <details key={faq.question} className={styles.faq}><summary>{faq.question}</summary><p>{faq.answer}</p></details>)}
             </section>
             <p className={styles.note}>{FINANCE_COLLECTION_COPY.callToAction}</p>
+            <RelatedProduct topic="finance" />
             <Link href="/wallpapers" className={styles.collectionLink}>ดูวอลเปเปอร์มงคลทุกคอลเลกชัน →</Link>
         </div>
     </div>;

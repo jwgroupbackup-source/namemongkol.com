@@ -6,6 +6,8 @@ vi.mock('./NamingProvider', () => ({
     trackNaming: vi.fn(),
 }));
 import { NameBrowser } from './NameBrowser';
+import { DayNameTable } from './DayNameTable';
+import { mondayGirlNames } from '@/data/mondayGirlNames';
 import type { NameChoice } from '@/lib/nameChoices';
 
 beforeAll(() => vi.stubGlobal('React', React));
@@ -25,6 +27,24 @@ describe('real-name card meaning links', () => {
         expect(html.match(/<button\b/g)).toHaveLength(2); // clear filters and existing favorite
         expect(html).not.toContain('<h1');
         expect(html).not.toContain('data-track-meta');
+    });
+
+    it('carries a selected Wednesday night into analysis even if multiple days match', () => {
+        const name = 'กานต์';
+        const html = renderToStaticMarkup(React.createElement(NameBrowser, {
+            initialItems: [{ name, kind: 'thai', suitableDays: ['monday', 'wednesday_night'] }],
+            remote: true,
+            remoteDay: 'wednesday_night',
+            title: 'ชื่อวันพุธกลางคืน',
+        }));
+        expect(html).toContain(`href="/name-check?name=${encodeURIComponent(name)}&amp;source=catalog&amp;day=wednesday_night"`);
+    });
+
+    it('preserves the Monday context in mobile and desktop analysis links', () => {
+        const names = mondayGirlNames.slice(0, 1);
+        const html = renderToStaticMarkup(React.createElement(DayNameTable, { names, day: 'monday', title: 'ชื่อวันจันทร์' }));
+        const href = `href="/name-check?name=${encodeURIComponent(names[0].name)}&amp;source=catalog&amp;day=monday"`;
+        expect(html.split(href)).toHaveLength(3);
     });
 
     it('keeps nonseed Thai, nickname and English headings plain while preserving their existing actions', () => {

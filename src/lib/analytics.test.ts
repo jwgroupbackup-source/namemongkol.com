@@ -22,6 +22,49 @@ function sentEvents() {
     return vi.mocked(fetch).mock.calls.flatMap(([, options]) => JSON.parse(String(options?.body)).events);
 }
 
+it('keeps placement and product clicks distinct without collecting search or analysis inputs', async () => {
+    const { trackEvent } = await import('./analytics');
+    window.location.pathname = '/name-check';
+    window.location.search = '?name=test-name';
+    vi.stubGlobal('document', { referrer: 'https://example.com/search?phone=test-phone', addEventListener: vi.fn() });
+    const first = 'funnel.shop.name_check.2851987696.outbound';
+    const second = 'funnel.shop.name_check.28324900526.outbound';
+    const otherPlacement = 'funnel.shop.search.2851987696.outbound';
+    await trackEvent(first, { pagePath: '/name-check?name=test-name', metadata: { phone: 'test-phone' } });
+    await trackEvent(first);
+    await trackEvent(second);
+    await trackEvent(otherPlacement);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith('/api/analytics/ingest', expect.objectContaining({ referrerPolicy: 'no-referrer' }));
+    expect(sentEvents()).toEqual([first, second, otherPlacement].map(button_key => expect.objectContaining({
+        button_key, page_path: '/name-check', referrer: '', metadata: {},
+    })));
+});
+
+it('flushes a shop batch once on navigation without a Referer while retaining non-shop attribution', async () => {
+    const { trackEvent } = await import('./analytics');
+    vi.mocked(navigator.sendBeacon).mockReturnValue(true);
+    await trackEvent('funnel.shop.phone.open');
+    await trackEvent('funnel.organic_landing', { pagePath: '/search', metadata: { landingPath: '/search' } });
+    listeners.get('pagehide')!();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(navigator.sendBeacon).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith('/api/analytics/ingest', expect.objectContaining({
+        keepalive: true, referrerPolicy: 'no-referrer',
+    }));
+    expect(sentEvents()).toEqual([
+        expect.objectContaining({ button_key: 'funnel.shop.phone.open', referrer: '' }),
+        expect.objectContaining({ page_path: '/search', referrer: 'https://www.google.com/', metadata: { landingPath: '/search' } }),
+    ]);
+
+    await trackEvent('wallpapers.page.view');
+    listeners.get('pagehide')!();
+    expect(navigator.sendBeacon).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 it('collects view/detail at 100% and keeps different images/attempts inside the dedupe interval', async () => {
     const { trackEvent } = await import('./analytics');
     await trackEvent('wallpapers.page.view');

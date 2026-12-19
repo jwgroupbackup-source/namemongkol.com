@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og';
-
-export const runtime = 'edge';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import React from 'react';
 
 const size = { width: 1200, height: 630 };
 
@@ -56,25 +57,21 @@ function limit(text: string, max = 120) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 
-async function loadFont(requestUrl: string, path: string) {
-  const fontUrl = new URL(path, requestUrl);
-  const response = await fetch(fontUrl);
-
-  if (!response.ok) {
-    throw new Error(`OG font fetch failed: ${response.status}`);
-  }
-
-  return response.arrayBuffer();
-}
-
-export async function GET(req: Request) {
-  const [thaiFontData, latinFontData] = await Promise.all([
-    loadFont(req.url, '/fonts/noto-sans-thai-thai-400.woff'),
-    loadFont(req.url, '/fonts/noto-sans-thai-latin-400.woff'),
+// Use the two bundled fonts, including at build time when there is no HTTP
+// origin. Keep only the successful font load, never an image per query.
+function readFonts() {
+  return Promise.all([
+    readFile(path.join(process.cwd(), 'public/fonts/noto-sans-thai-thai-400.woff')),
+    readFile(path.join(process.cwd(), 'public/fonts/noto-sans-thai-latin-400.woff')),
   ]);
-  const { searchParams } = new URL(req.url);
+}
+let fonts: ReturnType<typeof readFonts> | undefined;
+
+export async function socialImageResponse(searchParams: URLSearchParams) {
+  fonts ??= readFonts().catch(error => { fonts = undefined; throw error; });
+  const [thaiFontData, latinFontData] = await fonts;
   const variantParam = searchParams.get('variant') as OgVariant | null;
-  const variant: OgVariant = variantParam && variantParam in variantConfig ? variantParam : 'default';
+  const variant: OgVariant = variantParam && Object.hasOwn(variantConfig, variantParam) ? variantParam : 'default';
   const config = variantConfig[variant];
 
   const title = limit(searchParams.get('title') || searchParams.get('name') || config.title, 72);

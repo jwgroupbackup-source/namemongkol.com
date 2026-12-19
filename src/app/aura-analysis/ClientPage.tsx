@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { RelatedProduct } from '@/components/shop/RelatedProduct';
 import {
     Sparkles,
     User,
@@ -878,6 +879,7 @@ export default function ClientPage() {
                                 วิเคราะห์ชื่อใหม่
                             </button>
                         </div>
+                        <RelatedProduct topic="aura" />
                     </div>
                 )}
             </div>

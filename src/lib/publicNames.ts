@@ -356,25 +356,66 @@ async function loadPublicNamesWithSource(strictRead = false): Promise<LoadedPubl
     };
 }
 
-const fetchPublicNamesWithSource = cache(loadPublicNamesWithSource);
+// A small tagged generation lets a warm function reuse a public snapshot across
+// API requests without reading and deserializing every 1,000-row page. Editors
+// invalidate this alongside the pages. Never key memory by a visitor's query.
+const getPublicNamesGeneration = unstable_cache(
+    async () => ({ id: crypto.randomUUID(), createdAt: Date.now() }),
+    ['public-names-generation-v1'],
+    { revalidate: 600, tags: ['public-names'] },
+);
+let publicSnapshot: { generation: string; expires: number; promise: Promise<LoadedPublicNames> } | undefined;
+
+export const fetchPublicNamesWithSource = cache(async (strictRead: boolean) => {
+    // Strict reads for editorial and reviewed content retain their own error policy.
+    if (strictRead) return loadPublicNamesWithSource(true);
+    const generation = await getPublicNamesGeneration();
+    const now = Date.now();
+    if (publicSnapshot?.generation === generation.id && publicSnapshot.expires > now) {
+        return publicSnapshot.promise;
+    }
+
+    const promise = loadPublicNamesWithSource(false);
+    publicSnapshot = {
+        generation: generation.id,
+        expires: Math.min(now + 60_000, generation.createdAt + 600_000),
+        promise,
+    };
+    const discard = () => {
+        if (publicSnapshot?.promise === promise) publicSnapshot = undefined;
+    };
+    promise.then(({ dataSource }) => { if (dataSource !== 'database') discard(); }, discard);
+    return promise;
+});
 async function loadAllPublicNames(strictRead = false): Promise<PublicNameRecord[]> {
     return (await fetchPublicNamesWithSource(strictRead)).allNames;
 }
 export const fetchAllPublicNames = cache(loadAllPublicNames);
+
+const catalogs = new WeakMap<PublicNameRecord[], ReturnType<typeof buildPublicNameCatalog>>();
+function catalogFor(allNames: PublicNameRecord[]) {
+    let catalog = catalogs.get(allNames);
+    if (!catalog) {
+        catalog = buildPublicNameCatalog(allNames, DAY_KEYS);
+        catalogs.set(allNames, catalog);
+    }
+    return catalog;
+}
 
 const fetchPublicNamesDataset = cache(async () => {
     const { allNames, dataSource } = await fetchPublicNamesWithSource(false);
     return {
         allNames,
         dataSource,
-        catalog: buildPublicNameCatalog(allNames, DAY_KEYS),
+        catalog: catalogFor(allNames),
     };
 });
 
 // Database rows remain in bounded Next cache entries. Share the prepared catalog in
 // memory for ten minutes so pagination does not recalculate the entire collection,
 // without exceeding the Next Data Cache per-entry size limit.
-let reviewedDataset: { expires: number; promise: Promise<LoadedPublicNames> } | undefined;
+type ReviewedSnapshot = LoadedPublicNames & { discovery?: PublicNameRecord[] };
+let reviewedDataset: { expires: number; promise: Promise<ReviewedSnapshot> } | undefined;
 export const fetchReviewedNamesDataset = cache(async (discoveryOnly: boolean) => {
     if (!reviewedDataset || reviewedDataset.expires <= Date.now()) {
         const promise = fetchPublicNamesWithSource(true).then(({ allNames, dataSource }) => ({ allNames: prepareReviewedNames(allNames), dataSource }));
@@ -384,9 +425,14 @@ export const fetchReviewedNamesDataset = cache(async (discoveryOnly: boolean) =>
             () => { if (reviewedDataset?.promise === promise) reviewedDataset = undefined; },
         );
     }
-    const { allNames: reviewed, dataSource } = await reviewedDataset.promise;
-    const allNames = discoveryOnly ? reviewed.filter(item => item.gender === 'neutral' && !editorialNameKeys.has(item.name.normalize('NFC').trim().toLowerCase())) : reviewed;
-    return { allNames, dataSource, catalog: buildPublicNameCatalog(allNames, DAY_KEYS) };
+    const snapshot = await reviewedDataset.promise;
+    let allNames = snapshot.allNames;
+    if (discoveryOnly) {
+        snapshot.discovery ??= allNames.filter(item =>
+            item.gender === 'neutral' && !editorialNameKeys.has(item.name.normalize('NFC').trim().toLowerCase()));
+        allNames = snapshot.discovery;
+    }
+    return { allNames, dataSource: snapshot.dataSource, catalog: catalogFor(allNames) };
 });
 
 export async function queryPublicNames(query: PublicNamesQuery = {}): Promise<PublicNamesResult> {

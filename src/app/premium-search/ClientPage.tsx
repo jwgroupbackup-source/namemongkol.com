@@ -7,12 +7,14 @@ import { supabase } from '@/utils/supabase';
 import { getPrediction } from '@/utils/getPrediction';
 import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/components/LanguageProvider';
+import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import {
     filterPremiumNames,
     getAvailablePremiumLetters,
     getUniquePremiumScores,
     groupPremiumNamesByLetter,
     PREMIUM_FREE_PREVIEW_COUNT,
+    THAI_DAY_TO_KEY,
     type LeadingCharType,
 } from './premiumSearchUtils';
 import {
@@ -29,6 +31,7 @@ import PremiumAlphabetBar from './components/PremiumAlphabetBar';
 import PremiumSEOSection from './components/PremiumSEOSection';
 import { PremiumSearchIntro } from './components/PremiumSearchIntro';
 import { trackEvent } from '@/lib/analytics';
+import { fetchSharedLiveStats } from '@/components/heroLiveStats';
 import { usePremiumNameCatalog } from '@/hooks/usePremiumNameCatalog';
 
 interface ScoreDropdownProps {
@@ -132,11 +135,13 @@ export default function ClientPage() {
     const { t } = useLanguage();
     
     const [selectedDay, setSelectedDay] = useState('All');
+    const resultDay = THAI_DAY_TO_KEY[selectedDay];
     const [selectedGender, setSelectedGender] = useState('all');
     const [targetScore, setTargetScore] = useState('');
     const [leadingCharType, setLeadingCharType] = useState<LeadingCharType>('Any');
 
     const [selectedLetter, setSelectedLetter] = useState<string | null>(null);
+    const [hasPickedLetter, setHasPickedLetter] = useState(false);
     const [unlockedCounts, setUnlockedCounts] = useState<Record<string, number>>({});
     const [isLoading, setIsLoading] = useState(false);
     const [userCredits, setUserCredits] = useState<number | null>(null);
@@ -188,6 +193,7 @@ export default function ClientPage() {
     ].filter(Boolean).length;
 
     const resetFilters = () => {
+        setHasPickedLetter(false);
         setSelectedDay('All');
         setSelectedGender('all');
         setTargetScore('');
@@ -211,9 +217,8 @@ export default function ClientPage() {
     useEffect(() => {
         const fetchPublicStats = async () => {
             try {
-                const res = await fetch('/api/public/stats');
-                const json = await res.json();
-                const totalNames = json?.stats?.totalNames;
+                const { success, stats } = await fetchSharedLiveStats();
+                const totalNames = success ? stats.totalNames : undefined;
                 if (typeof totalNames === 'number') {
                     setFreeNamesCount(totalNames);
                 }
@@ -468,7 +473,10 @@ export default function ClientPage() {
                             <PremiumAlphabetBar 
                                 availableLetters={availableLetters}
                                 selectedLetter={selectedLetter}
-                                setSelectedLetter={setSelectedLetter}
+                                setSelectedLetter={letter => {
+                                    setHasPickedLetter(true);
+                                    setSelectedLetter(letter);
+                                }}
                                 groupedByLetter={groupedByLetter}
                             />
 
@@ -526,6 +534,7 @@ export default function ClientPage() {
                                                     <PremiumNameCard
                                                         key={item.name + index}
                                                         item={item}
+                                                        day={resultDay}
                                                         isUnlocked={isFullyUnlocked || index < PREMIUM_FREE_PREVIEW_COUNT}
                                                         onUnlock={() => { void performUnlock(selectedLetter, 15); }}
                                                         isUnlocking={isLoading}
@@ -561,6 +570,14 @@ export default function ClientPage() {
                                                         แสดงครบทุกชื่อในหมวด &quot;{selectedLetter}&quot; แล้ว ({namesForLetter.length} ชื่อ)
                                                     </p>
                                                 </div>
+                                            )}
+
+                                            {visibleNames.length > 0 && (activeFilterCount > 0 || hasPickedLetter) && (
+                                                <ShopRecommendations
+                                                    placement="premium_search"
+                                                    day={resultDay}
+                                                    gender={selectedGender === 'all' ? undefined : selectedGender}
+                                                />
                                             )}
                                         </>
                                     );

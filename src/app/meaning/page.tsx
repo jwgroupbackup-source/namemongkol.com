@@ -4,7 +4,7 @@ import { ArrowRight, Search } from 'lucide-react';
 import type { Metadata } from 'next';
 import { getMeaningDiscoveryEntries } from '@/lib/nameMeaningCatalog';
 import { meaningHubSchema, meaningPath, normalizeMeaningName, serializeMeaningSchema } from '@/lib/nameMeaning';
-import { ogImageUrl, siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import styles from './meaning.module.css';
 
 export const revalidate = 600;
@@ -14,7 +14,7 @@ type Props = { searchParams: Promise<{ name?: string | string[] }> };
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
     const query = await searchParams;
-    const image = ogImageUrl({ variant: 'article', title, subtitle: 'เริ่มจากความหมายที่ชอบ แล้วค่อยเลือกชื่อที่ใช้ได้จริง', tag: 'ความหมายชื่อ' });
+    const image = staticOgUrl('meaning');
     return { title, description, alternates: { canonical: `${siteUrl}/meaning` }, robots: { index: !query.name, follow: true },
         openGraph: { title: `${title} | NameMongkol`, description, url: `${siteUrl}/meaning`, type: 'website', locale: 'th_TH', images: [image] },
         twitter: { card: 'summary_large_image', title: `${title} | NameMongkol`, description, images: [image] },

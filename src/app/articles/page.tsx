@@ -1,176 +1,29 @@
 import React from 'react';
 import Link from 'next/link';
-import Script from 'next/script';
-import { unstable_cache } from 'next/cache';
-import { supabase } from '@/utils/supabase';
-import { Calendar, ArrowLeft, Search, BookOpen } from 'lucide-react';
-import { articles as localArticles } from '@/data/articles';
-import { celebrityEditorialSlugs } from '@/lib/celebrityNames';
+import { articleFaqs } from './topicClusters';
+import { getPublishedArticles, articleTimestamp as parseThaiDate } from '@/lib/publishedArticles';
+import { Calendar, ArrowLeft, Search } from 'lucide-react';
+import type { Metadata } from 'next';
+import type { Article } from '@/data/articles';
 import { ArticleImage } from '@/components/ArticleImage';
 import { ArticleViewCounter, ArticleViewStatsProvider } from '@/components/ArticleViewStats';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
 import { siteUrl } from '@/lib/seo';
-import { ARTICLE_REDIRECT_MAP, isRedirectedArticleSlug } from '@/lib/articleRedirects';
+import { isRedirectedArticleSlug } from '@/lib/articleRedirects';
 import { topicClusters } from './topicClusters';
 
-type ArticleRow = {
-    id?: string;
-    slug: string;
-    title: string;
-    excerpt: string;
-    content?: string;
-    cover_image?: string;
-    coverImage?: string;
-    date: string;
-    author: string;
-    category: string;
-} & Record<string, unknown>;
-
-function getArticleKeywords(article: ArticleRow | (typeof localArticles)[number]) {
-    const keywords = (article as { keywords?: unknown }).keywords;
-    return Array.isArray(keywords)
-        ? keywords.filter((keyword): keyword is string => typeof keyword === 'string')
-        : [];
-}
-
-function getArticleCoverAlt(article: ArticleRow | (typeof localArticles)[number]) {
-    const coverImageAlt = (article as { coverImageAlt?: unknown }).coverImageAlt;
-    return typeof coverImageAlt === 'string' && coverImageAlt.trim()
-        ? coverImageAlt
-        : `ภาพปกบทความ ${article.title}`;
-}
-
-// ISR: cache 24 hours, invalidate on demand via revalidateTag('articles') when admin updates
 export const revalidate = 86400;
 
-// Helper to parse Thai date string "DD Month YYYY" to timestamp
-const parseThaiDate = (dateStr: string) => {
-    const months = [
-        'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
-        'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
-    ];
-    // Check if already ISO or standard format, or doesn't contain Thai characters
-    if (!dateStr || !dateStr.match(/[ก-๙]/)) return new Date(dateStr).getTime();
-
-    const parts = dateStr.split(' ');
-    // Handle "20 มกราคม 2569"
-    if (parts.length === 3) {
-        const day = parseInt(parts[0]);
-        const monthIndex = months.indexOf(parts[1]);
-        const year = parseInt(parts[2]) - 543; // Convert Thai year to AD
-        if (monthIndex !== -1) {
-            return new Date(year, monthIndex, day).getTime();
-        }
-    }
-    return 0; // Fallback
-};
-
-const getArticleModifiedDate = (article: { date: string; dateModified?: unknown; date_modified?: unknown }) => {
-    const camelDate = typeof article.dateModified === 'string' ? article.dateModified : '';
-    const snakeDate = typeof article.date_modified === 'string' ? article.date_modified : '';
-    return camelDate || snakeDate || article.date;
-};
-
-function resolveArticleCoverImage(dbImage?: string | null, localImage?: string) {
-    const image = dbImage?.trim() || '';
-
-    if (!image) return localImage || '';
-
-    const isLegacyLocalArticlePath = image.startsWith('/images/article/') || image.startsWith('/images/article-');
-    if (isLegacyLocalArticlePath && localImage) return localImage;
-
-    return image;
+function getArticleCoverAlt(article: Article) {
+    return article.coverImageAlt?.trim() || `ภาพปกบทความ ${article.title}`;
 }
-
-async function fetchArticlesFromDb() {
-    try {
-        const { data: articles } = await supabase
-            .from('articles')
-            .select('id, slug, title, excerpt, cover_image, cover_image_alt, date, author, category, meta_title, meta_description, date_modified')
-            .eq('is_published', true);
-        return (articles as ArticleRow[]) || [];
-    } catch (e) {
-        console.warn('⚠️ Could not fetch articles from database during build:', e);
-        return [];
-    }
-}
-
-const getCachedDbArticles = unstable_cache(
-    fetchArticlesFromDb,
-    ['articles-list'],
-    { revalidate: 86400, tags: ['articles'] }
-);
-
-const LOCAL_PRIORITY_ARTICLE_SLUGS = new Set([...celebrityEditorialSlugs, 'boy-names-wednesday-night-2569', 'monday-girl-names-2569-no-sara', '100-auspicious-women-names-2026']);
-
-async function getArticles() {
-    const dbArticles = await getCachedDbArticles();
-
-    // Enhance DB articles with local data (fallback for images + slug migration)
-    const enrichedDbArticles = dbArticles.map(dbArticle => {
-        // Try to find local match by slug first, then by title (for migrated slugs)
-        const localMatch = localArticles.find(a => a.slug === dbArticle.slug)
-            || localArticles.find(a => a.title === dbArticle.title);
-
-        if (localMatch && LOCAL_PRIORITY_ARTICLE_SLUGS.has(localMatch.slug)) {
-            return localMatch;
-        }
-
-        const dbImage = dbArticle.cover_image || dbArticle.coverImage;
-        const localImage = localMatch?.coverImage;
-
-        // DB-first: always use image edited via admin when present,
-        // fallback to local static image only if DB image is empty.
-        const finalImage = resolveArticleCoverImage(
-            typeof dbImage === 'string' ? dbImage : null,
-            localImage
-        );
-
-        // If the DB slug is old (Thai) and we have a redirect, use the new English slug
-        const migratedSlug = ARTICLE_REDIRECT_MAP[dbArticle.slug as string] || (localMatch ? localMatch.slug : dbArticle.slug);
-
-        return {
-            ...dbArticle,
-            slug: migratedSlug,
-            coverImage: finalImage,
-            coverImageAlt: dbArticle.cover_image_alt || localMatch?.coverImageAlt || '',
-            metaTitle: dbArticle.meta_title || dbArticle.metaTitle || localMatch?.metaTitle,
-            metaDescription: dbArticle.meta_description || dbArticle.metaDescription || localMatch?.metaDescription,
-            dateModified: dbArticle.date_modified || dbArticle.dateModified || localMatch?.dateModified || dbArticle.date,
-            // Keep cover_image for backward compatibility if needed, but we'll use coverImage primarily
-            cover_image: finalImage
-        };
-    });
-
-    // Filter out local articles that are already present in DB (by slug OR title)
-    // This prevents duplicates when slugs differ (e.g. old Thai slug in DB vs new English slug in local)
-    const existingSlugs = new Set(enrichedDbArticles.map(a => a.slug));
-    const existingTitles = new Set(enrichedDbArticles.map(a => a.title));
-    const uniqueLocalArticles = localArticles.filter(a => !existingSlugs.has(a.slug) && !existingTitles.has(a.title));
-
-    // Combine
-    const allArticles = [...enrichedDbArticles, ...uniqueLocalArticles];
-
-    // Keep the first article for each slug so duplicated DB rows or migrated slugs
-    // do not crash React with duplicate keys.
-    const uniqueBySlug = Array.from(
-        new Map(allArticles.map(article => [article.slug, article])).values()
-    ).filter((article) => !isRedirectedArticleSlug(article.slug));
-
-    // Sort by date descending
-    const sorted = uniqueBySlug.sort((a, b) => parseThaiDate(b.date) - parseThaiDate(a.date));
-
-    return sorted;
-}
-
-import { Metadata } from 'next';
 
 // Base URL for metadata
 const baseUrl = siteUrl;
 
-export const metadata: Metadata = {
+const hubMetadata: Metadata = {
     metadataBase: new URL(baseUrl),
-    title: 'บทความชื่อมงคล - คู่มือตั้งชื่อลูก เลขศาสตร์ ทักษา อายตนะ 6 | NameMongkol',
+    title: { absolute: 'บทความชื่อมงคล ตั้งชื่อลูกตามวันเกิด เลขศาสตร์และทักษา | NameMongkol' },
     description: 'รวมบทความศาสตร์ตั้งชื่อมงคล ครบทุกเรื่อง: วิธีตั้งชื่อลูกชายหญิง เลขศาสตร์ผลรวมมงคล ทักษาปกรณ์ อายตนะ 6 และอักษรกาลกิณี',
     keywords: 'บทความชื่อมงคล, ตั้งชื่อลูก, หลักการตั้งชื่อ, เลขศาสตร์ชื่อ, ทักษาปกรณ์, อายตนะ 6, ผลรวมมงคล, อักษรกาลกิณี, เปลี่ยนชื่อเสริมดวง, ชื่อลูกชายมงคล, ชื่อลูกสาวมงคล, ความหมายชื่อ',
 
@@ -220,32 +73,39 @@ export const metadata: Metadata = {
 
 type ArticlesPageProps = {
     searchParams?: Promise<{
-        q?: string;
-        category?: string;
+        q?: string | string[];
+        category?: string | string[];
     }>;
 };
 
+function firstParam(value?: string | string[]) {
+    return ((Array.isArray(value) ? value[0] : value) ?? '').trim();
+}
+
+export async function generateMetadata({ searchParams }: ArticlesPageProps): Promise<Metadata> {
+    const params = await searchParams;
+    if (!firstParam(params?.q) && !firstParam(params?.category)) return hubMetadata;
+    return { ...hubMetadata, robots: { index: false, follow: true } };
+}
+
 export default async function ArticlesPage({ searchParams }: ArticlesPageProps) {
-    const articles = await getArticles();
-    const resolvedSearchParams = await searchParams;
-    const query = (resolvedSearchParams?.q || '').trim();
-    const activeCategory = (resolvedSearchParams?.category || '').trim();
+    const articles = (await getPublishedArticles()).filter(article => !isRedirectedArticleSlug(article.slug));
+    const params = await searchParams;
+    const query = firstParam(params?.q);
+    const activeCategory = firstParam(params?.category);
+    const isFiltered = Boolean(query || activeCategory);
     const normalizedQuery = query.toLowerCase();
-    const categories = Array.from(new Set(articles.map((article) => article.category).filter(Boolean))).slice(0, 12);
+    const categories = Array.from(new Set(articles.map(article => article.category).filter(Boolean)))
+        .sort((a, b) => a.localeCompare(b, 'th'));
     const filteredArticles = articles.filter((article) => {
         const matchesCategory = !activeCategory || article.category === activeCategory;
-        const searchableText = `${article.title} ${article.excerpt} ${article.category} ${getArticleKeywords(article).join(' ')}`.toLowerCase();
+        const searchableText = `${article.title} ${article.excerpt} ${article.category} ${article.keywords.join(' ')}`.toLowerCase();
         const matchesQuery = !normalizedQuery || searchableText.includes(normalizedQuery);
         return matchesCategory && matchesQuery;
     });
-    const visibleArticles = query || activeCategory ? filteredArticles : articles;
-    const getArticlesHref = (params: { q?: string; category?: string }) => {
-        const nextParams = new URLSearchParams();
-        if (params.q) nextParams.set('q', params.q);
-        if (params.category) nextParams.set('category', params.category);
-        const queryString = nextParams.toString();
-        return queryString ? `/articles?${queryString}` : '/articles';
-    };
+    const visibleArticles = isFiltered ? filteredArticles : articles;
+    const lastModified = Math.max(0, ...articles.map(article => parseThaiDate(article.dateModified || article.date)));
+
     // Organization Schema (EEAT signal – author/publisher identity)
     const organizationJsonLd = {
         '@context': 'https://schema.org',
@@ -276,7 +136,7 @@ export default async function ArticlesPage({ searchParams }: ArticlesPageProps) 
         'inLanguage': 'th-TH',
         'potentialAction': {
             '@type': 'SearchAction',
-            'target': `${baseUrl}/search?q={search_term_string}`,
+            'target': `${baseUrl}/articles?q={search_term_string}`,
             'query-input': 'required name=search_term_string',
         },
     };
@@ -292,7 +152,7 @@ export default async function ArticlesPage({ searchParams }: ArticlesPageProps) 
         'isPartOf': { '@id': `${baseUrl}/#website` },
         'publisher': { '@id': `${baseUrl}/#organization` },
         'inLanguage': 'th-TH',
-        'dateModified': (() => { const dates = articles.map(a => { try { return new Date(getArticleModifiedDate(a)).getTime(); } catch { return 0; } }).filter(d => d > 0); return dates.length ? new Date(Math.max(...dates)).toISOString() : new Date().toISOString(); })(),
+        ...(lastModified && { dateModified: new Date(lastModified).toISOString() }),
         // speakable: tells AI assistants which CSS selectors contain the most important content
         'speakable': {
             '@type': 'SpeakableSpecification',
@@ -308,8 +168,8 @@ export default async function ArticlesPage({ searchParams }: ArticlesPageProps) 
         'mainEntity': {
             '@type': 'ItemList',
             'name': 'รายการบทความชื่อมงคล',
-            'numberOfItems': articles.length,
-            'itemListElement': articles.slice(0, 15).map((article, index) => ({
+            'numberOfItems': visibleArticles.length,
+            'itemListElement': visibleArticles.slice(0, 15).map((article, index) => ({
                 '@type': 'ListItem',
                 'position': index + 1,
                 'item': {
@@ -318,15 +178,13 @@ export default async function ArticlesPage({ searchParams }: ArticlesPageProps) 
                     'headline': article.title,
                     'description': article.excerpt,
                     'url': `${baseUrl}/articles/${article.slug}`,
-                    'datePublished': article.date,
-                    'dateModified': getArticleModifiedDate(article),
+                    'datePublished': new Date(parseThaiDate(article.date)).toISOString(),
+                    'dateModified': new Date(parseThaiDate(article.dateModified || article.date)).toISOString(),
                     'inLanguage': 'th-TH',
                     ...(article.coverImage && {
                         'image': {
                             '@type': 'ImageObject',
-                            'url': `${baseUrl}${article.coverImage}`,
-                            'width': 1200,
-                            'height': 630,
+                            'url': /^https?:\/\//i.test(article.coverImage) ? article.coverImage : `${baseUrl}${article.coverImage}`,
                         },
                     }),
                     'author': {
@@ -354,80 +212,20 @@ export default async function ArticlesPage({ searchParams }: ArticlesPageProps) 
         '@context': 'https://schema.org',
         '@type': 'FAQPage',
         '@id': `${baseUrl}/articles#faq`,
-        'isPartOf': { '@id': `${baseUrl}/articles#webpage` },
-        'mainEntity': [
-            {
-                '@type': 'Question',
-                'name': 'ตั้งชื่อลูกควรใช้หลักอะไรบ้าง?',
-                'acceptedAnswer': {
-                    '@type': 'Answer',
-                    'text': 'การตั้งชื่อลูกควรใช้หลักเลขศาสตร์ (ผลรวมตัวเลขมงคล) ทักษาปกรณ์ (อักษรตามวันเกิด) และอายตนะ 6 (ความสมดุลพลังชีวิต) รวมถึงหลีกเลี่ยงอักษรกาลกิณีประจำวันเกิด',
-                },
-            },
-            {
-                '@type': 'Question',
-                'name': 'เลขศาสตร์ชื่อคืออะไร?',
-                'acceptedAnswer': {
-                    '@type': 'Answer',
-                    'text': 'เลขศาสตร์ชื่อ คือการคำนวณค่าตัวเลขจากพยัญชนะและสระในชื่อ แล้วหาผลรวมเพื่อดูว่าตกเลขมงคลหรือไม่ เลขที่ดี เช่น 14, 15, 24, 32, 36, 41, 45, 59 เป็นต้น',
-                },
-            },
-            {
-                '@type': 'Question',
-                'name': 'อักษรกาลกิณีคืออะไร?',
-                'acceptedAnswer': {
-                    '@type': 'Answer',
-                    'text': 'อักษรกาลกิณี คือตัวอักษรที่ไม่ควรมีในชื่อตามวันเกิด เช่น คนเกิดวันอาทิตย์ห้ามมี ศ ษ ส ห ฬ ฮ, วันจันทร์ห้ามมี บ ป ผ ฝ พ ฟ ภ เป็นต้น',
-                },
-            },
-            {
-                '@type': 'Question',
-                'name': 'ทักษาปกรณ์ มีหลักอะไรบ้าง?',
-                'acceptedAnswer': {
-                    '@type': 'Answer',
-                    'text': 'ทักษาปกรณ์แบ่งอักษรออกเป็น 8 หมวด ได้แก่ บริวาร ศรี เดช อายุ มนตรี กาลกิณี อุตสาหะ และมูละ โดยแต่ละวันเกิดจะมีอักษรที่เหมาะสมต่างกัน',
-                },
-            },
-            {
-                '@type': 'Question',
-                'name': 'เปลี่ยนชื่อแก้ดวงได้จริงไหม?',
-                'acceptedAnswer': {
-                    '@type': 'Answer',
-                    'text': 'การเปลี่ยนชื่อสามารถช่วยปรับพลังชีวิตได้ เพราะชื่อถูกเรียกทุกวัน สร้างคลื่นพลังงานส่งผลต่อจิตใต้สำนึก แต่ต้องเลือกชื่อใหม่ที่ถูกหลักเลขศาสตร์และทักษาด้วย',
-                },
-            },
-            {
-                '@type': 'Question',
-                'name': 'NameMongkol วิเคราะห์ชื่อด้วยหลักอะไรบ้าง?',
-                'acceptedAnswer': {
-                    '@type': 'Answer',
-                    'text': 'ระบบ AI ของ NameMongkol วิเคราะห์ชื่อครบ 4 ศาสตร์หลัก ได้แก่ เลขศาสตร์ (คำนวณผลรวมตัวเลข) ทักษาปกรณ์ (วิเคราะห์อักษรตามวันเกิด) อายตนะ 6 (ความสมดุล 6 ด้านของชีวิต) และนิรันดร์ศาสตร์ (ความสมดุลระหว่างชื่อกับนามสกุล)',
-                },
-            },
-        ],
+        mainEntity: articleFaqs.map(({ question, answer }) => ({
+            '@type': 'Question',
+            name: question,
+            acceptedAnswer: { '@type': 'Answer', text: answer },
+        })),
     };
 
     return (
         <>
-            <Script
-                id="articles-org-json-ld"
+            <script
                 type="application/ld+json"
-                dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }}
-            />
-            <Script
-                id="articles-website-json-ld"
-                type="application/ld+json"
-                dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
-            />
-            <Script
-                id="articles-webpage-json-ld"
-                type="application/ld+json"
-                dangerouslySetInnerHTML={{ __html: JSON.stringify(webpageJsonLd) }}
-            />
-            <Script
-                id="articles-faq-json-ld"
-                type="application/ld+json"
-                dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
+                dangerouslySetInnerHTML={{
+                    __html: JSON.stringify([organizationJsonLd, websiteJsonLd, webpageJsonLd, faqJsonLd]).replace(/</g, '\\u003c'),
+                }}
             />
             <SoftYellowGlowBackground className="font-sans overflow-x-hidden pb-28">
                 <main className="w-full max-w-[1400px] mx-auto px-3 sm:px-4 pb-8 relative z-10 pt-6 md:pt-24">
@@ -450,130 +248,65 @@ export default async function ArticlesPage({ searchParams }: ArticlesPageProps) 
                         <h1 className="text-2xl sm:text-3xl md:text-5xl font-bold mb-3 sm:mb-4" style={{ color: '#1a1a3e' }}>
                             บทความชื่อมงคล
                         </h1>
-                        <p className="text-sm sm:text-lg mb-4 leading-relaxed" style={{ color: '#5a5a82' }}>
-                            รวมบทความศาสตร์มงคล เคล็ดลับการตั้งชื่อ และเกร็ดความรู้เพื่อชีวิตที่ดีกว่า
+                        <p className="articles-intro text-sm sm:text-lg leading-relaxed text-[#5a5a82]">
+                            ค้นจาก {articles.length} บทความใน {categories.length} หมวด ตั้งแต่ชื่อลูกตามวันเกิด ไปจนถึงวิธีอ่านผังทักษาและคู่เลขในเบอร์มือถือ
                         </p>
-
-                        {/* SEO Rich Content Introduction – speakable target for AI assistants */}
-                        <div className="articles-intro rounded-xl p-4 sm:p-6 mb-5 sm:mb-8 shadow-xl" style={{ background: '#0f172a', border: '1px solid #1e293b' }}>
-                            <h2 className="text-base sm:text-xl font-bold mb-2 sm:mb-3 flex items-center gap-2" style={{ color: '#fcd34d' }}>
-                                <BookOpen size={20} />
-                                คลังความรู้การตั้งชื่อครบวงจร
-                            </h2>
-                            <p className="text-xs sm:text-base leading-relaxed mb-4 sm:mb-6" style={{ color: '#cbd5e1' }}>
-                                ยินดีต้อนรับสู่คลังบทความ <strong className="font-bold text-white">NameMongkol</strong> แหล่งรวมความรู้ด้านศาสตร์การตั้งชื่อที่ครบถ้วนและอัปเดตต่อเนื่อง ไม่ว่าคุณกำลังมองหา <strong style={{ color: '#fcd34d' }}>ชื่อมงคลสำหรับลูกน้อย</strong> ต้องการเรียนรู้หลัก <strong style={{ color: '#fcd34d' }}>เลขศาสตร์</strong> และ <strong style={{ color: '#fcd34d' }}>ทักษาปกรณ์</strong> หรือกำลังพิจารณา <strong style={{ color: '#fcd34d' }}>เปลี่ยนชื่อเสริมดวง</strong> เรามีบทความครอบคลุมทุกหัวข้อ
-                            </p>
-                            <div className="grid grid-cols-4 gap-2 sm:gap-4 text-[10px] sm:text-sm">
-                                <div className="rounded-xl p-3 sm:p-4 text-center bg-[#1e293b] relative overflow-hidden group">
-                                    <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-gradient-to-r from-purple-400 to-purple-500 opacity-90 group-hover:opacity-100 transition-opacity"></div>
-                                    <div className="text-base sm:text-2xl font-bold mb-1 text-purple-300">{articles.length}+</div>
-                                    <div className="truncate text-xs font-medium text-slate-300">บทความ</div>
-                                </div>
-                                <div className="rounded-xl p-3 sm:p-4 text-center bg-[#1e293b] relative overflow-hidden group">
-                                    <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-gradient-to-r from-amber-300 to-amber-500 opacity-90 group-hover:opacity-100 transition-opacity"></div>
-                                    <div className="text-base sm:text-2xl font-bold mb-1 text-amber-300">500+</div>
-                                    <div className="truncate text-xs font-medium text-slate-300">ตัวอย่างชื่อ</div>
-                                </div>
-                                <div className="rounded-xl p-3 sm:p-4 text-center bg-[#1e293b] relative overflow-hidden group">
-                                    <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-gradient-to-r from-emerald-300 to-emerald-500 opacity-90 group-hover:opacity-100 transition-opacity"></div>
-                                    <div className="text-base sm:text-2xl font-bold mb-1 text-emerald-300">7</div>
-                                    <div className="truncate text-xs font-medium text-slate-300">หมวดหมู่</div>
-                                </div>
-                                <div className="rounded-xl p-3 sm:p-4 text-center bg-[#1e293b] relative overflow-hidden group">
-                                    <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-gradient-to-r from-blue-300 to-blue-500 opacity-90 group-hover:opacity-100 transition-opacity"></div>
-                                    <div className="text-base sm:text-2xl font-bold mb-1 truncate text-blue-300">ต่อเนื่อง</div>
-                                    <div className="truncate text-xs font-medium text-slate-300">อัปเดตล่าสุด</div>
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* Search Bar */}
-                        <form role="search" aria-label="ค้นหาบทความชื่อมงคล" action="/articles" method="GET" className="mt-5 sm:mt-8 relative max-w-lg group">
-                            <div className="absolute inset-y-0 left-0 flex items-center pl-4 pointer-events-none text-slate-400 group-focus-within:text-amber-400 transition-colors">
-                                <Search size={20} />
-                            </div>
+                        <form role="search" aria-label="ค้นหาบทความ" action="/articles" method="GET"
+                            className="mt-5 grid grid-cols-[minmax(0,1fr)_auto] gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,14rem)_auto]">
                             <input
-                                type="search"
-                                name="q"
-                                defaultValue={query}
-                                placeholder="ค้นหาบทความ... เช่น ชื่อลูกชาย, เลขศาสตร์, ทักษา"
-                                aria-label="ค้นหาบทความ"
-                                className="w-full rounded-xl py-2.5 sm:py-3 pl-12 pr-4 text-sm sm:text-base bg-[#0f172a] border border-[#1e293b] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/50 transition-all shadow-md"
+                                type="search" name="q" defaultValue={query}
+                                placeholder="ลองค้นหา ชื่อลูกชายวันอาทิตย์ หรือ ทักษา"
+                                aria-label="คำค้นบทความ"
+                                className="col-span-2 sm:col-span-1 min-w-0 rounded-xl border border-[#c9c9dd] bg-white px-4 py-3 text-base text-[#1a1a3e] placeholder:text-slate-500 focus:outline-2 focus:outline-amber-600"
                             />
-                            {activeCategory && <input type="hidden" name="category" value={activeCategory} />}
-                            <button type="submit" className="absolute inset-y-0 right-0 flex items-center pr-4 text-slate-400 hover:text-amber-400 transition-colors">
-                                <Search size={16} />
+                            <select name="category" defaultValue={activeCategory} aria-label="หมวดหมู่บทความ"
+                                className="min-w-0 rounded-xl border border-[#c9c9dd] bg-white px-3 py-3 text-base text-[#1a1a3e] focus:outline-2 focus:outline-amber-600">
+                                <option value="">ทุกหมวดหมู่</option>
+                                {categories.map(category => <option key={category} value={category}>{category}</option>)}
+                            </select>
+                            <button type="submit" className="flex items-center justify-center gap-2 rounded-xl bg-[#1a1a3e] px-5 py-3 font-semibold text-white hover:bg-[#343466]">
+                                <Search size={18} aria-hidden="true" /> ค้นหา
                             </button>
                         </form>
-
-                        <div className="mt-4 flex max-w-4xl flex-wrap items-center gap-2">
-                            <Link prefetch={false}
-                                href={getArticlesHref({ q: query })}
-                                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition shadow-sm ${
-                                    !activeCategory
-                                        ? 'border-amber-400 bg-[#0f172a] text-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.25)]'
-                                        : 'border-[#1e293b] bg-[#0f172a] text-slate-300 hover:border-amber-500/30 hover:bg-[#1e293b] hover:text-amber-400'
-                                }`}
-                            >
-                                ทั้งหมด
-                            </Link>
-                            {categories.map((category) => (
-                                <Link prefetch={false}
-                                    key={category}
-                                    href={getArticlesHref({ q: query, category })}
-                                    className={`rounded-full border px-3 py-1.5 text-xs font-medium transition shadow-sm ${
-                                        activeCategory === category
-                                            ? 'border-amber-400 bg-[#0f172a] text-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.25)]'
-                                            : 'border-[#1e293b] bg-[#0f172a] text-slate-300 hover:border-amber-500/30 hover:bg-[#1e293b] hover:text-amber-400'
-                                    }`}
-                                >
-                                    {category}
-                                </Link>
-                            ))}
-                            {(query || activeCategory) && (
-                                <Link prefetch={false} href="/articles" className="rounded-full border border-[#1e293b] bg-[#0f172a] px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-red-500/30 hover:bg-[#1e293b] hover:text-red-400 shadow-sm">
-                                    ล้างตัวกรอง
-                                </Link>
-                            )}
-                        </div>
-                        {(query || activeCategory) && (
-                            <p className="mt-3 text-sm text-slate-600">
-                                พบ {visibleArticles.length} บทความจากทั้งหมด {articles.length} บทความ
-                            </p>
+                        {isFiltered && (
+                            <div className="mt-4 flex items-center justify-between gap-3 text-sm text-slate-700">
+                                <p role="status">พบ {visibleArticles.length} จาก {articles.length} บทความ</p>
+                                <Link href="/articles" prefetch={false} className="font-medium text-amber-800 underline underline-offset-4">ล้างตัวกรอง</Link>
+                            </div>
                         )}
                     </div>
 
-                    {/* Grid — 1 col mobile / 2 col tablet / 4 col desktop */}
-                    <section className="mx-auto mb-8 sm:mb-12 max-w-[1400px]" aria-labelledby="topic-clusters-heading">
-                        <div className="mb-4 sm:mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                            <div>
-                                <p className="text-[10px] sm:text-xs font-semibold uppercase tracking-[0.18em]" style={{ color: '#c9933a' }}>Topic clusters</p>
-                                <h2 id="topic-clusters-heading" className="mt-1.5 sm:mt-2 text-lg sm:text-2xl font-bold" style={{ color: '#1a1a3e' }}>
-                                    เลือกอ่านตามเป้าหมาย เพื่อไปถึงคำตอบเร็วขึ้น
-                                </h2>
+                    {!isFiltered && (
+                        <section className="mx-auto mb-9 max-w-[1400px]" aria-labelledby="topic-clusters-heading">
+                            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                                <h2 id="topic-clusters-heading" className="text-xl font-bold text-[#1a1a3e] sm:text-2xl">เลือกอ่านตามเรื่องที่สนใจ</h2>
+                                <a href="#article-list" className="text-sm font-medium text-amber-800 hover:underline">ไปที่บทความทั้งหมด ↓</a>
                             </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-2 xl:grid-cols-4">
-                            {topicClusters.map((cluster) => (
-                                <div key={cluster.title} className="rounded-xl sm:rounded-2xl p-4 sm:p-5 shadow-lg flex flex-col h-full bg-[#0f172a] border border-[#1e293b] group hover:border-amber-500/30 transition-colors duration-300">
-                                    <h3 className="text-sm sm:text-base font-bold leading-snug text-slate-100 group-hover:text-amber-400 transition-colors duration-300">{cluster.title}</h3>
-                                    <p className="mt-1.5 hidden sm:block min-h-[60px] text-xs leading-relaxed text-slate-300">{cluster.description}</p>
-                                    <div className="mt-auto pt-3 sm:pt-4 space-y-2 flex-col">
-                                        {cluster.links.map((link, linkIndex) => (
-                                            <Link prefetch={false}
-                                                key={link.href}
-                                                href={link.href}
-                                                className={`${linkIndex > 1 ? 'hidden sm:block' : 'block'} rounded-lg px-2.5 sm:px-3 py-2 text-[11px] sm:text-sm leading-snug transition border bg-[#1e293b] border-slate-700/50 text-slate-300 hover:bg-slate-800 hover:border-amber-500/40 hover:text-amber-400 shadow-sm`}
-                                            >
-                                                {link.label}
-                                            </Link>
-                                        ))}
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </section>
-
+                            <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                                {topicClusters.map(cluster => (
+                                    <details key={cluster.title} className="group rounded-xl border border-[#ddddf0] bg-white open:border-amber-500">
+                                        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-4 py-3.5 font-semibold text-[#1a1a3e] hover:bg-amber-50">
+                                            {cluster.title}
+                                            <span aria-hidden="true" className="text-xl leading-none text-amber-700 transition-transform group-open:rotate-45">+</span>
+                                        </summary>
+                                        <p className="px-4 pb-2 text-sm leading-relaxed text-[#5a5a82]">{cluster.description}</p>
+                                        <ul className="divide-y divide-slate-100 px-4 pb-2">
+                                            {cluster.links.map(link => (
+                                                <li key={link.href}>
+                                                    <Link prefetch={false} href={link.href} className="block py-3 text-sm font-medium text-amber-800 hover:underline">
+                                                        {link.label}
+                                                    </Link>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </details>
+                                ))}
+                            </div>
+                        </section>
+                    )}
+                    <h2 id="article-list" className="mb-4 scroll-mt-24 text-xl font-bold text-[#1a1a3e] sm:text-2xl">
+                        {isFiltered ? 'ผลการค้นหา' : 'บทความทั้งหมด'}
+                    </h2>
                     <ArticleViewStatsProvider slugs={visibleArticles.map((article) => article.slug)}>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-5 max-w-[1400px] mx-auto">
                         {visibleArticles.map((article, index) => (
@@ -671,162 +404,18 @@ export default async function ArticlesPage({ searchParams }: ArticlesPageProps) 
                         </h2>
 
                         <div className="space-y-4">
-                            <details className="rounded-xl overflow-hidden group border" style={{ background: '#ffffff', borderColor: '#ddddf0' }}>
-                                <summary className="p-5 cursor-pointer font-medium hover:bg-[#f8f8fc] transition-colors flex items-center justify-between" style={{ color: '#1a1a3e' }}>
-                                    <span>ตั้งชื่อลูกควรใช้หลักอะไรบ้าง?</span>
-                                    <span style={{ color: '#9b8ec4' }} className="group-open:rotate-180 transition-transform">▼</span>
-                                </summary>
-                                <div className="p-5 pt-0 leading-relaxed" style={{ color: '#5a5a82' }}>
-                                    <p>การตั้งชื่อลูกควรใช้หลักสำคัญ 4 ประการ:</p>
-                                    <ul className="mt-3 space-y-2 text-sm">
-                                        <li className="flex items-start gap-2"><span style={{ color: '#c9933a' }}>1.</span> <strong style={{ color: '#1a1a3e' }}>เลขศาสตร์:</strong> คำนวณผลรวมชื่อให้ตกเลขมงคล เช่น 14, 15, 24, 32, 36, 41, 45, 59</li>
-                                        <li className="flex items-start gap-2"><span style={{ color: '#c9933a' }}>2.</span> <strong style={{ color: '#1a1a3e' }}>ทักษาปกรณ์:</strong> เลือกอักษรนำหน้าชื่อที่ตรงกับหลักทักษาดี เช่น บริวาร ศรี เดช อายุ</li>
-                                        <li className="flex items-start gap-2"><span style={{ color: '#c9933a' }}>3.</span> <strong style={{ color: '#1a1a3e' }}>อายตนะ 6:</strong> ดูความสมดุลของพลังชีวิต 6 ด้าน ได้แก่ สุขภาพ การเงิน ความรัก หน้าที่การงาน สติปัญญา และบารมี</li>
-                                        <li className="flex items-start gap-2"><span style={{ color: '#c9933a' }}>4.</span> <strong style={{ color: '#1a1a3e' }}>หลีกเลี่ยงกาลกิณี:</strong> ไม่ใช้อักษรกาลกิณีประจำวันเกิดของลูก</li>
-                                    </ul>
-                                </div>
-                            </details>
-
-                            <details className="rounded-xl overflow-hidden group border" style={{ background: '#ffffff', borderColor: '#ddddf0' }}>
-                                <summary className="p-5 cursor-pointer font-medium hover:bg-[#f8f8fc] transition-colors flex items-center justify-between" style={{ color: '#1a1a3e' }}>
-                                    <span>เลขศาสตร์ชื่อคืออะไร? คำนวณอย่างไร?</span>
-                                    <span style={{ color: '#9b8ec4' }} className="group-open:rotate-180 transition-transform">▼</span>
-                                </summary>
-                                <div className="p-5 pt-0 leading-relaxed" style={{ color: '#5a5a82' }}>
-                                    <p><strong style={{ color: '#1a1a3e' }}>เลขศาสตร์ชื่อ</strong> คือการคำนวณค่าตัวเลขจากพยัญชนะและสระในชื่อ โดยแต่ละตัวอักษรมีค่าตัวเลขกำหนดไว้ เช่น ก=1, ข=2, ค=3 ฯลฯ</p>
-                                    <p className="mt-3">นำค่าทุกตัวมารวมกัน หากได้เลข 2 หลัก ให้รวมหลักกันจนเหลือหลักเดียว หรือดูทั้งผลรวมสุดท้ายและผลรวมก่อนหน้า</p>
-                                    <div className="mt-4 p-4 rounded-lg border" style={{ background: '#f8f8fc', borderColor: '#ddddf0' }}>
-                                        <p className="text-sm font-medium mb-2" style={{ color: '#c9933a' }}>ตัวอย่าง: ชื่อ &quot;มงคล&quot;</p>
-                                        <p className="text-sm" style={{ color: '#5a5a82' }}>ม(5) + ง(4) + ค(3) + ล(8) = <span style={{ color: '#4caf80' }} className="font-bold">20</span> → 2+0 = <span style={{ color: '#4caf80' }} className="font-bold">2</span></p>
+                            {articleFaqs.map(({ question, answer, href, label }) => (
+                                <details key={question} className="group rounded-xl border border-[#ddddf0] bg-white">
+                                    <summary className="flex cursor-pointer list-none items-center justify-between gap-4 p-5 font-medium text-[#1a1a3e] hover:bg-[#f8f8fc]">
+                                        {question}
+                                        <span aria-hidden="true" className="text-xl text-amber-700 transition-transform group-open:rotate-45">+</span>
+                                    </summary>
+                                    <div className="px-5 pb-5 leading-relaxed text-[#5a5a82]">
+                                        <p>{answer}</p>
+                                        <Link prefetch={false} href={href} className="mt-3 inline-block font-medium text-amber-800 underline underline-offset-4">{label}</Link>
                                     </div>
-                                </div>
-                            </details>
-
-                            <details className="rounded-xl overflow-hidden group border" style={{ background: '#ffffff', borderColor: '#ddddf0' }}>
-                                <summary className="p-5 cursor-pointer font-medium hover:bg-[#f8f8fc] transition-colors flex items-center justify-between" style={{ color: '#1a1a3e' }}>
-                                    <span>อักษรกาลกิณีคืออะไร? ของแต่ละวันมีอะไรบ้าง?</span>
-                                    <span style={{ color: '#9b8ec4' }} className="group-open:rotate-180 transition-transform">▼</span>
-                                </summary>
-                                <div className="p-5 pt-0 leading-relaxed" style={{ color: '#5a5a82' }}>
-                                    <p><strong style={{ color: '#1a1a3e' }}>อักษรกาลกิณี</strong> คือตัวอักษรที่ไม่ควรมีในชื่อตามวันเกิด เพราะจะนำพาความโชคร้าย อุปสรรค หรือโรคภัยมาให้</p>
-                                    <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-                                        <div className="border p-3 rounded-lg" style={{ background: '#fef2f2', borderColor: '#fecaca' }}>
-                                            <span className="font-bold" style={{ color: '#dc2626' }}>วันอาทิตย์:</span> ศ ษ ส ห ฬ ฮ
-                                        </div>
-                                        <div className="border p-3 rounded-lg" style={{ background: '#fff7ed', borderColor: '#fed7aa' }}>
-                                            <span className="font-bold" style={{ color: '#ea580c' }}>วันจันทร์:</span> อ + สระทั้งหมด
-                                        </div>
-                                        <div className="border p-3 rounded-lg" style={{ background: '#fdf2f8', borderColor: '#fbcfe8' }}>
-                                            <span className="font-bold" style={{ color: '#db2777' }}>วันอังคาร:</span> ก ข ค ฆ ง
-                                        </div>
-                                        <div className="border p-3 rounded-lg" style={{ background: '#f0fdf4', borderColor: '#bbf7d0' }}>
-                                            <span className="font-bold" style={{ color: '#16a34a' }}>วันพุธ (กลางวัน):</span> จ ฉ ช ซ ฌ ญ
-                                        </div>
-                                        <div className="border p-3 rounded-lg" style={{ background: '#f0fdfa', borderColor: '#99f6e4' }}>
-                                            <span className="font-bold" style={{ color: '#0d9488' }}>วันพุธ (กลางคืน/ราหู):</span> บ ป ผ ฝ พ ฟ ภ ม
-                                        </div>
-                                        <div className="border p-3 rounded-lg" style={{ background: '#fefce8', borderColor: '#fef08a' }}>
-                                            <span className="font-bold" style={{ color: '#ca8a04' }}>วันพฤหัสบดี:</span> ด ต ถ ท ธ น
-                                        </div>
-                                        <div className="border p-3 rounded-lg" style={{ background: '#eff6ff', borderColor: '#bfdbfe' }}>
-                                            <span className="font-bold" style={{ color: '#2563eb' }}>วันศุกร์:</span> ย ร ล ว
-                                        </div>
-                                        <div className="border p-3 rounded-lg" style={{ background: '#faf5ff', borderColor: '#e9d5ff' }}>
-                                            <span className="font-bold" style={{ color: '#9333ea' }}>วันเสาร์:</span> ฎ ฏ ฐ ฑ ฒ ณ
-                                        </div>
-                                    </div>
-                                </div>
-                            </details>
-
-                            <details className="rounded-xl overflow-hidden group border" style={{ background: '#ffffff', borderColor: '#ddddf0' }}>
-                                <summary className="p-5 cursor-pointer font-medium hover:bg-[#f8f8fc] transition-colors flex items-center justify-between" style={{ color: '#1a1a3e' }}>
-                                    <span>ทักษาปกรณ์ มีหลักอะไรบ้าง?</span>
-                                    <span style={{ color: '#9b8ec4' }} className="group-open:rotate-180 transition-transform">▼</span>
-                                </summary>
-                                <div className="p-5 pt-0 leading-relaxed" style={{ color: '#5a5a82' }}>
-                                    <p><strong style={{ color: '#1a1a3e' }}>ทักษาปกรณ์</strong> เป็นตำราโบราณที่แบ่งอักษรไทยออกเป็น 8 หมวด ตามวันเกิด:</p>
-                                    <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-                                        <div className="border p-3 rounded-lg text-center" style={{ background: '#f0fdf4', borderColor: '#bbf7d0' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#16a34a' }}>🤝 บริวาร</span>
-                                            ลูกหลาน คู่ครอง
-                                        </div>
-                                        <div className="border p-3 rounded-lg text-center" style={{ background: '#fdf2f8', borderColor: '#fbcfe8' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#db2777' }}>🌸 ศรี</span>
-                                            โชคลาภ สำเร็จ
-                                        </div>
-                                        <div className="border p-3 rounded-lg text-center" style={{ background: '#faf5ff', borderColor: '#e9d5ff' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#9333ea' }}>👑 เดช</span>
-                                            อำนาจ เกียรติยศ
-                                        </div>
-                                        <div className="border p-3 rounded-lg text-center" style={{ background: '#f0fdfa', borderColor: '#99f6e4' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#0d9488' }}>💚 อายุ</span>
-                                            สุขภาพ อายุยืน
-                                        </div>
-                                        <div className="border p-3 rounded-lg text-center" style={{ background: '#eff6ff', borderColor: '#bfdbfe' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#2563eb' }}>🏛️ มนตรี</span>
-                                            ผู้ใหญ่อุปถัมภ์
-                                        </div>
-                                        <div className="border p-3 rounded-lg text-center" style={{ background: '#fef2f2', borderColor: '#fecaca' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#dc2626' }}>⛔ กาลกิณี</span>
-                                            อักษรต้องห้าม
-                                        </div>
-                                        <div className="border p-3 rounded-lg text-center" style={{ background: '#fffbeb', borderColor: '#fde68a' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#d97706' }}>💪 อุตสาหะ</span>
-                                            ความขยัน มานะ
-                                        </div>
-                                        <div className="border p-3 rounded-lg text-center" style={{ background: '#fefce8', borderColor: '#fef08a' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#ca8a04' }}>💰 มูละ</span>
-                                            ทรัพย์สิน มรดก
-                                        </div>
-                                    </div>
-                                    <p className="mt-4 text-sm">แต่ละวันเกิดจะมีอักษรที่เหมาะสมต่างกัน ต้องตรวจสอบว่าอักษรนำในชื่อตรงกับหมวดที่ต้องการเสริม</p>
-                                </div>
-                            </details>
-
-                            <details className="rounded-xl overflow-hidden group border" style={{ background: '#ffffff', borderColor: '#ddddf0' }}>
-                                <summary className="p-5 cursor-pointer font-medium hover:bg-[#f8f8fc] transition-colors flex items-center justify-between" style={{ color: '#1a1a3e' }}>
-                                    <span>เปลี่ยนชื่อแก้ดวงได้จริงไหม?</span>
-                                    <span style={{ color: '#9b8ec4' }} className="group-open:rotate-180 transition-transform">▼</span>
-                                </summary>
-                                <div className="p-5 pt-0 leading-relaxed" style={{ color: '#5a5a82' }}>
-                                    <p>ตามความเชื่อทางโหราศาสตร์และเลขศาสตร์ <strong style={{ color: '#1a1a3e' }}>ชื่อมีพลังที่ส่งผลต่อชีวิต</strong> เพราะถูกเรียกใช้ทุกวัน สร้างคลื่นพลังงานส่งผลต่อจิตใต้สำนึก</p>
-                                    <p className="mt-3">การเปลี่ยนชื่อจึงเปรียบเหมือนการ &quot;ปรับคลื่นพลังชีวิตใหม่&quot; แต่ต้องเลือกชื่อใหม่ที่ถูกหลักทุกด้าน:</p>
-                                    <ul className="mt-3 space-y-1 text-sm">
-                                        <li>✓ ผลรวมเลขศาสตร์เป็นมงคล</li>
-                                        <li>✓ ไม่มีอักษรกาลกิณี</li>
-                                        <li>✓ อักษรนำตรงหลักทักษาที่ดี</li>
-                                        <li>✓ ความหมายเป็นมงคล ไม่มีคำพ้องเสียงที่ไม่ดี</li>
-                                    </ul>
-                                </div>
-                            </details>
-
-                            <details className="rounded-xl overflow-hidden group border" style={{ background: '#ffffff', borderColor: '#ddddf0' }}>
-                                <summary className="p-5 cursor-pointer font-medium hover:bg-[#f8f8fc] transition-colors flex items-center justify-between" style={{ color: '#1a1a3e' }}>
-                                    <span>NameMongkol วิเคราะห์ชื่อด้วยหลักอะไรบ้าง?</span>
-                                    <span style={{ color: '#9b8ec4' }} className="group-open:rotate-180 transition-transform">▼</span>
-                                </summary>
-                                <div className="p-5 pt-0 leading-relaxed" style={{ color: '#5a5a82' }}>
-                                    <p>ระบบ AI ของ <strong style={{ color: '#1a1a3e' }}>NameMongkol</strong> วิเคราะห์ชื่อครบ 4 ศาสตร์หลัก:</p>
-                                    <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
-                                        <div className="border p-3 rounded-lg" style={{ background: '#faf5ff', borderColor: '#e9d5ff' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#9333ea' }}>📊 เลขศาสตร์</span>
-                                            คำนวณผลรวมและตีความเลข
-                                        </div>
-                                        <div className="border p-3 rounded-lg" style={{ background: '#fffbeb', borderColor: '#fde68a' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#d97706' }}>📜 ทักษาปกรณ์</span>
-                                            วิเคราะห์หลักอักษรตามวันเกิด
-                                        </div>
-                                        <div className="border p-3 rounded-lg" style={{ background: '#f0fdf4', borderColor: '#bbf7d0' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#16a34a' }}>⚡ อายตนะ 6</span>
-                                            ดูความสมดุล 6 ด้านของชีวิต
-                                        </div>
-                                        <div className="border p-3 rounded-lg" style={{ background: '#eff6ff', borderColor: '#bfdbfe' }}>
-                                            <span className="font-bold block mb-1" style={{ color: '#2563eb' }}>🤖 AI Analysis</span>
-                                            คำแนะนำเฉพาะบุคคล
-                                        </div>
-                                    </div>
-                                </div>
-                            </details>
+                                </details>
+                            ))}
                         </div>
                     </section>
 
@@ -836,7 +425,7 @@ export default async function ArticlesPage({ searchParams }: ArticlesPageProps) 
                             อยากรู้ว่าชื่อของคุณเป็นมงคลไหม?
                         </h2>
                         <p className="mb-6 max-w-2xl mx-auto" style={{ color: '#5a5a82' }}>
-                            ใช้ระบบ AI วิเคราะห์ชื่อมงคลฟรี! ตรวจสอบเลขศาสตร์ ทักษา อายตนะ 6 และอักษรกาลกิณีได้ภายในไม่กี่วินาที
+                            ลองกรอกชื่อและนามสกุลเพื่อดูผลรวมเลขศาสตร์ ทักษา และอักษรกาลกิณีตามวันเกิด
                         </p>
                         <div className="flex flex-col sm:flex-row gap-4 justify-center">
                             <Link prefetch={false} href="/name-check" className="wtp-button-primary inline-flex items-center justify-center gap-2 py-4 px-8 rounded-full transition-all hover:scale-105">

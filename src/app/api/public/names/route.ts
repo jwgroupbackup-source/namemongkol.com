@@ -35,7 +35,8 @@ export async function GET(request: NextRequest) {
             ...result,
         }, {
             headers: {
-                'Cache-Control': `public, s-maxage=${NAMES_REVALIDATE_SECONDS}, stale-while-revalidate=2592000`,
+                'Cache-Control': result.dataSource === 'database'
+                    ? `public, s-maxage=${NAMES_REVALIDATE_SECONDS}, stale-while-revalidate=600` : 'no-store',
             },
         });
 

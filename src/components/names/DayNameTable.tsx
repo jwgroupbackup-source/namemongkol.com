@@ -1,14 +1,17 @@
 import React from 'react';
 import Link from 'next/link';
 import type { MondayGirlName } from '@/data/mondayGirlNames';
+import { catalogNameLink } from '@/lib/catalogNameLink';
+import type { DayKey } from '@/types';
 
 interface DayNameTableProps {
     names?: MondayGirlName[];
+    day?: DayKey;
     title: string;
     description?: string;
 }
 
-export function DayNameTable({ names = [], title, description }: DayNameTableProps) {
+export function DayNameTable({ names = [], day, title, description }: DayNameTableProps) {
     if (!names || names.length === 0) return null;
 
     return (
@@ -53,7 +56,7 @@ export function DayNameTable({ names = [], title, description }: DayNameTablePro
                                     </td>
                                     <td className="px-4 py-3 text-center">
                                         <Link prefetch={false}
-                                            href={`/name-check?name=${encodeURIComponent(name.name || '')}&source=catalog`}
+                                            href={catalogNameLink(name.name, day)}
                                             className="text-[11px] font-medium text-amber-600 hover:text-amber-800 hover:underline whitespace-nowrap"
                                         >
                                             วิเคราะห์ →
@@ -92,7 +95,7 @@ export function DayNameTable({ names = [], title, description }: DayNameTablePro
                                     {name.highlight || ''}
                                 </span>
                                 <Link prefetch={false}
-                                    href={`/name-check?name=${encodeURIComponent(name.name || '')}&source=catalog`}
+                                    href={catalogNameLink(name.name, day)}
                                     className="text-xs font-medium text-amber-600 hover:underline"
                                 >
                                     วิเคราะห์ชื่อนี้ →

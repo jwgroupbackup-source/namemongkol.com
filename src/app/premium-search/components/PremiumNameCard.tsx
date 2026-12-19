@@ -4,6 +4,8 @@ import React from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, BadgeCheck, CalendarDays, LockKeyhole, UsersRound } from 'lucide-react';
 import type { PremiumNameData } from '@/utils/premiumDataParser';
+import type { DayKey } from '@/types';
+import { catalogNameLink } from '@/lib/catalogNameLink';
 import { analyzePairs } from '@/utils/analyzePairs';
 import { calculateGrade } from '@/utils/gradeResult';
 import { useLanguage } from '@/components/LanguageProvider';
@@ -12,6 +14,7 @@ import styles from './PremiumNameCard.module.css';
 
 interface NameCardProps {
     item: PremiumNameData;
+    day?: DayKey;
     isUnlocked: boolean;
     onUnlock?: () => void;
     isUnlocking?: boolean;
@@ -30,7 +33,7 @@ const DAYS: Record<string, { key: string; tone: string }> = {
 };
 const GENDERS = { male: 'ชาย', female: 'หญิง', neutral: 'ไม่ระบุ' };
 
-export default function PremiumNameCard({ item, isUnlocked, onUnlock, isUnlocking = false, unlockGroup }: NameCardProps) {
+export default function PremiumNameCard({ item, day, isUnlocked, onUnlock, isUnlocking = false, unlockGroup }: NameCardProps) {
     const { t } = useLanguage();
     const grade = calculateGrade(item.totalScore, analyzePairs(item.name));
     const hasPronunciation = Boolean(item.pronunciation?.trim());
@@ -87,7 +90,7 @@ export default function PremiumNameCard({ item, isUnlocked, onUnlock, isUnlockin
                 </div>
 
                 {isUnlocked ? <footer className={styles.actions}>
-                    <Link prefetch={false} href={`/name-check?${new URLSearchParams({ name: item.name, source: 'catalog' })}`} className={styles.analyze} aria-label={`วิเคราะห์ชื่อ ${item.name}`}>วิเคราะห์ชื่อ<ArrowUpRight size={15} aria-hidden="true" /></Link>
+                    <Link prefetch={false} href={catalogNameLink(item.name, day)} className={styles.analyze} aria-label={`วิเคราะห์ชื่อ ${item.name}`}>วิเคราะห์ชื่อ<ArrowUpRight size={15} aria-hidden="true" /></Link>
                     <FavoriteButton name={item.name} kind="thai" />
                 </footer> : null}
             </div>

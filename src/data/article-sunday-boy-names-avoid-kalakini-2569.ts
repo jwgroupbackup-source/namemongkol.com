@@ -1,4 +1,12 @@
 import type { Article } from './articles';
+import { thaksaConfig } from '@/data/thaksaConfig';
+
+const groupLabels = {
+    leader: 'อำนาจ บารมี และภาวะผู้นำ',
+    wealth: 'ทรัพย์ ความมั่นคง และความเจริญ',
+    wisdom: 'ปัญญา ความคิด และผู้ใหญ่เกื้อหนุน',
+    modern: 'ชื่อเท่ เรียกง่าย และภาพลักษณ์ดี',
+};
 
 type NamePart = {
     word: string;
@@ -10,10 +18,8 @@ type NameRow = {
     name: string;
     reading: string;
     meaning: string;
-    group: string;
+    group: keyof typeof groupLabels;
 };
-
-const sundayKalakiniPattern = /[ศษสหฬฮ]/;
 
 const prefixes: NamePart[] = [
     { word: 'ธน', reading: 'ทะ-นะ', meaning: 'ทรัพย์และความมั่นคง' },
@@ -53,20 +59,20 @@ const suffixes: NamePart[] = [
     { word: 'ปัญญ์', reading: 'ปัน', meaning: 'ผู้มีปัญญา' },
 ];
 
-const getGroup = (name: string): string => {
+const getGroup = (name: string): NameRow['group'] => {
     if (name.includes('เดช') || name.includes('ชัย') || name.includes('พล') || name.includes('บดินทร์')) {
-        return 'อำนาจ บารมี และภาวะผู้นำ';
+        return 'leader';
     }
 
     if (name.includes('ธน') || name.includes('รัตน์') || name.includes('วัฒน์')) {
-        return 'ทรัพย์ ความมั่นคง และความเจริญ';
+        return 'wealth';
     }
 
     if (name.includes('ธี') || name.includes('ปัญญ') || name.includes('มนตรี')) {
-        return 'ปัญญา ความคิด และผู้ใหญ่เกื้อหนุน';
+        return 'wisdom';
     }
 
-    return 'ชื่อเท่ เรียกง่าย และภาพลักษณ์ดี';
+    return 'modern';
 };
 
 const buildNames = (): NameRow[] => {
@@ -81,7 +87,7 @@ const buildNames = (): NameRow[] => {
 
             const name = `${prefix.word}${suffix.word}`;
 
-            if (seen.has(name) || sundayKalakiniPattern.test(name)) {
+            if (seen.has(name) || thaksaConfig.sunday.kali.some(letter => name.includes(letter))) {
                 continue;
             }
 
@@ -105,13 +111,13 @@ const renderRows = (rows: NameRow[], offset: number) => rows
           <tr class="hover:bg-slate-800/50">
             <td class="px-3 py-3 text-slate-500">${offset + index + 1}</td>
             <td class="px-3 py-3 font-bold text-white text-lg">${row.name}</td>
-            <td class="px-3 py-3 text-orange-300">${row.reading}</td>
+            <td class="px-3 py-3 text-orange-800">${row.reading}</td>
             <td class="px-3 py-3">${row.meaning}</td>
-            <td class="px-3 py-3 text-amber-200">${row.group}</td>
+            <td class="px-3 py-3 text-amber-200">${groupLabels[row.group]}</td>
           </tr>`)
     .join('');
 
-const renderTable = (title: string, id: string, rows: NameRow[], offset: number, intro: string) => `
+const renderTable = (title: string, id: NameRow['group'], rows: NameRow[], offset: number, intro: string) => `
   <section id="${id}" class="space-y-4">
     <div>
       <h2 class="text-2xl md:text-3xl font-bold text-white">${title}</h2>
@@ -119,13 +125,13 @@ const renderTable = (title: string, id: string, rows: NameRow[], offset: number,
     </div>
     <div class="overflow-x-auto rounded-lg border border-slate-700 bg-slate-900/60">
       <table class="w-full text-left text-sm text-slate-300">
-        <thead class="bg-gradient-to-r from-orange-900/50 to-slate-800 text-orange-200 uppercase text-xs font-bold">
+        <thead class="bg-orange-50 text-orange-900 text-sm font-bold">
           <tr>
-            <th class="px-3 py-3 w-12">#</th>
-            <th class="px-3 py-3 min-w-32">ชื่อ</th>
-            <th class="px-3 py-3 min-w-36">คำอ่าน</th>
-            <th class="px-3 py-3 min-w-72">ความหมาย</th>
-            <th class="px-3 py-3 min-w-52">แนวทางเสริม</th>
+            <th scope="col" class="px-3 py-3 w-12">#</th>
+            <th scope="col" class="px-3 py-3 min-w-32">ชื่อ</th>
+            <th scope="col" class="px-3 py-3 min-w-36">คำอ่าน</th>
+            <th scope="col" class="px-3 py-3 min-w-48">ความหมาย</th>
+            <th scope="col" class="px-3 py-3 min-w-36">แนวทางเสริม</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-700/50">
@@ -135,16 +141,19 @@ ${renderRows(rows, offset)}
     </div>
   </section>`;
 
-const leaderNames = nameRows.slice(0, 45);
-const wealthNames = nameRows.slice(45, 90);
-const wisdomNames = nameRows.slice(90, 135);
-const modernNames = nameRows.slice(135, 180);
+const leaderNames = nameRows.filter(row => row.group === 'leader');
+const wealthNames = nameRows.filter(row => row.group === 'wealth');
+const wisdomNames = nameRows.filter(row => row.group === 'wisdom');
+const modernNames = nameRows.filter(row => row.group === 'modern');
+const wealthOffset = leaderNames.length;
+const wisdomOffset = wealthOffset + wealthNames.length;
+const modernOffset = wisdomOffset + wisdomNames.length;
 
 export const articleSundayBoyNamesAvoidKalakini2569: Article = {
     id: 'article-sunday-boy-names-avoid-kalakini-2569',
     slug: 'sunday-boy-names-2569-avoid-kalakini',
     title: '180 ชื่อมงคลผู้ชายวันอาทิตย์ 2569 หลีกเลี่ยงอักษรกาลกิณี',
-    excerpt: 'รวมชื่อมงคลผู้ชายวันอาทิตย์ 2569 คัดให้หลีกเลี่ยงอักษรกาลกิณี ศ ษ ส ห ฬ ฮ ตามหลักทักษา พร้อมคำอ่าน ความหมาย และแนวทางเลือกชื่อให้เหมาะกับลูกชาย',
+    excerpt: 'ตามความเชื่อเรื่องทักษา คนเกิดวันอาทิตย์มักเลี่ยงอักษร ศ ษ ส ห ฬ ฮ ลองค้นจาก 180 ชื่อที่ไม่มีอักษรกลุ่มนี้ โดยเลือกหมวดที่ชอบหรือพิมพ์คำอย่าง “ชัยชนะ” และ “ความสุข”',
     coverImage: '/images/articles/cover-sunday-boy-avoid-kalakini-2569.webp',
     coverImageAlt: 'ชื่อมงคลผู้ชายวันอาทิตย์ 2569 หลีกเลี่ยงอักษรกาลกิณี',
     date: '2026-05-29',
@@ -162,8 +171,8 @@ export const articleSundayBoyNamesAvoidKalakini2569: Article = {
         'ชื่อมงคลลูกชาย 2569',
         'ทักษาวันอาทิตย์ ผู้ชาย',
     ],
-    metaTitle: '180 ชื่อมงคลผู้ชายวันอาทิตย์ 2569 หลีกเลี่ยงอักษรกาลกิณี | NameMongkol',
-    metaDescription: 'รวม 180 ชื่อมงคลผู้ชายวันอาทิตย์ 2569 เลี่ยงอักษรกาลกิณี ศ ษ ส ห ฬ ฮ พร้อมคำอ่าน ความหมาย และวิธีเลือกชื่อให้เข้ากับนามสกุล',
+    metaTitle: '180 ชื่อลูกชายวันอาทิตย์ 2569 พร้อมคำอ่านและความหมาย',
+    metaDescription: 'ค้นหา 180 ชื่อมงคลผู้ชายวันอาทิตย์ที่เลี่ยงอักษรกาลกิณี ศ ษ ส ห ฬ ฮ เลือกได้ 4 หมวด ดูคำอ่านและความหมาย แล้วลองตรวจชื่อพร้อมนามสกุล',
     relatedSlugs: [
         'auspicious-names-by-birthday-2026',
         'naming-tips-2026-year-of-horse',
@@ -171,7 +180,7 @@ export const articleSundayBoyNamesAvoidKalakini2569: Article = {
         'forbidden-letters-kalakini',
         'thaksa-pakorn-naming-guide',
     ],
-    dateModified: '2026-05-29',
+    dateModified: '2026-12-19',
     toc: [
         { title: 'อักษรกาลกิณีวันอาทิตย์คืออะไร', id: 'intro', level: 2 },
         { title: 'ชื่อผู้ชายวันอาทิตย์ กลุ่มผู้นำและบารมี', id: 'leader', level: 2 },
@@ -192,7 +201,7 @@ export const articleSundayBoyNamesAvoidKalakini2569: Article = {
         },
         {
             question: 'ต้องดูเลขศาสตร์ร่วมด้วยหรือไม่?',
-            answer: 'ควรดูร่วมด้วยเสมอ เพราะชื่อที่เลี่ยงกาลกิณีได้ดีแล้วยังควรมีผลรวมเลขศาสตร์ที่เข้ากับนามสกุล วันเกิด และเป้าหมายชีวิตของเจ้าของชื่อ',
+            answer: 'เลือกพิจารณาได้ตามความเชื่อของครอบครัว เริ่มจากความหมายที่ชอบและลองอ่านชื่อกับนามสกุลก่อน หากสนใจเลขศาสตร์จึงนำชื่อเต็มไปคำนวณเพิ่มเติม',
         },
         {
             question: 'ถ้าชื่อมีเสียง ส แต่ไม่มีตัว ส เขียนในชื่อ ใช้ได้ไหม?',
@@ -202,9 +211,9 @@ export const articleSundayBoyNamesAvoidKalakini2569: Article = {
     content: `
 <div class="space-y-10">
   <section id="intro" class="space-y-5">
-    <h2 class="sr-only">อักษรกาลกิณีวันอาทิตย์คืออะไร</h2>
+    <h2 class="text-2xl md:text-3xl font-bold text-white">อักษรกาลกิณีวันอาทิตย์คืออะไร</h2>
     <p class="text-xl text-slate-300 leading-relaxed">
-      การตั้ง <strong class="text-amber-300">ชื่อมงคลผู้ชายวันอาทิตย์ 2569</strong> ควรเริ่มจากการคัดอักษรกาลกิณีออกก่อน โดยคนเกิดวันอาทิตย์ควรหลีกเลี่ยง <strong class="text-rose-300">ศ ษ ส ห ฬ ฮ</strong> ตามหลักทักษา จากนั้นจึงค่อยดูความหมาย คำอ่าน ความไพเราะ และผลรวมชื่อร่วมกับนามสกุล
+      ตัวกรองทักษาของเว็บไซต์ตรวจอักษร <strong class="text-rose-300">ศ ษ ส ห ฬ ฮ</strong> ทุกตำแหน่งในชื่อ เช่น “ธนเดช” ผ่านเกณฑ์วันอาทิตย์ ส่วน “ธนศักดิ์” มี ศ อยู่กลางชื่อ จึงไม่อยู่ในตารางนี้
     </p>
     <div class="grid gap-4 md:grid-cols-3">
       <div class="rounded-lg border border-slate-700 bg-slate-900/60 p-4">
@@ -221,19 +230,19 @@ export const articleSundayBoyNamesAvoidKalakini2569: Article = {
       </div>
     </div>
     <div class="rounded-lg border border-orange-500/30 bg-orange-500/10 p-5">
-      <p class="text-orange-100 leading-relaxed">
-        สูตรจำง่าย: วันอาทิตย์ให้เลี่ยงกลุ่มเสียงสูงบางตัวคือ ศ ษ ส ห ฬ ฮ แล้วเลือกชื่อที่มีพลังเดช มนตรี ศรี หรือมูละเด่นขึ้นตามเป้าหมายของครอบครัว
+      <p class="text-orange-900 leading-relaxed">
+        รายชื่อชุดนี้สร้างจากการนำคำต้นและคำท้ายมาประกอบกัน คำอ่านและความหมายจึงเป็นแนวทางเบื้องต้นตามส่วนประกอบของชื่อ ควรตรวจสอบการสะกดและคำอ่านของชื่อเต็มก่อนนำไปใช้จริง
       </p>
     </div>
   </section>
 
 ${renderTable('ชื่อผู้ชายวันอาทิตย์ กลุ่มผู้นำและบารมี', 'leader', leaderNames, 0, 'เหมาะกับลูกชายที่ต้องการชื่อให้ภาพจำมั่นใจ เข้มแข็ง มีความเป็นผู้นำ และยังคงเลี่ยงอักษรกาลกิณีวันอาทิตย์ครบถ้วน')}
 
-${renderTable('ชื่อผู้ชายวันอาทิตย์ กลุ่มทรัพย์และความมั่นคง', 'wealth', wealthNames, 45, 'กลุ่มนี้เน้นชื่อที่มีรากความหมายด้านทรัพย์ ความเจริญ ความมั่นคง และความก้าวหน้า เหมาะกับชื่อที่อยากให้ดูภูมิฐาน')}
+${renderTable('ชื่อผู้ชายวันอาทิตย์ กลุ่มทรัพย์และความมั่นคง', 'wealth', wealthNames, wealthOffset, 'กลุ่มนี้เน้นชื่อที่มีรากความหมายด้านทรัพย์ ความเจริญ ความมั่นคง และความก้าวหน้า เหมาะกับชื่อที่อยากให้ดูภูมิฐาน')}
 
-${renderTable('ชื่อผู้ชายวันอาทิตย์ กลุ่มปัญญาและผู้ใหญ่เกื้อหนุน', 'wisdom', wisdomNames, 90, 'เลือกชื่อที่ให้โทนฉลาด สุขุม มีเหตุผล ได้รับความไว้วางใจจากผู้ใหญ่ และเหมาะกับเส้นทางเรียนหรือการงานในอนาคต')}
+${renderTable('ชื่อผู้ชายวันอาทิตย์ กลุ่มปัญญาและผู้ใหญ่เกื้อหนุน', 'wisdom', wisdomNames, wisdomOffset, 'เลือกชื่อที่ให้โทนฉลาด สุขุม มีเหตุผล ได้รับความไว้วางใจจากผู้ใหญ่ และเหมาะกับเส้นทางเรียนหรือการงานในอนาคต')}
 
-${renderTable('ชื่อผู้ชายวันอาทิตย์ กลุ่มเท่ กระชับ จำง่าย', 'modern', modernNames, 135, 'ชื่อกลุ่มนี้เหมาะสำหรับพ่อแม่ที่อยากได้ชื่อเรียกง่าย เขียนไม่ยาวเกินไป และยังดูเป็นชื่อผู้ชายสมัยใหม่')}
+${renderTable('ชื่อผู้ชายวันอาทิตย์ กลุ่มเท่ กระชับ จำง่าย', 'modern', modernNames, modernOffset, 'ชื่อกลุ่มนี้เหมาะสำหรับพ่อแม่ที่อยากได้ชื่อเรียกง่าย เขียนไม่ยาวเกินไป และยังดูเป็นชื่อผู้ชายสมัยใหม่')}
 
   <section id="how-to-choose" class="space-y-4">
     <h2 class="text-2xl md:text-3xl font-bold text-white">วิธีเลือกชื่อผู้ชายวันอาทิตย์ให้ใช้ได้จริง</h2>

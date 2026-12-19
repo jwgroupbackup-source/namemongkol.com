@@ -75,7 +75,7 @@ export const metadata: Metadata = {
     description: namingBrandDescription,
     images: [
       {
-        url: `${siteUrl}/api/og?variant=default`,
+        url: `${siteUrl}/api/og/default.png`,
         width: 1200,
         height: 630,
         alt: 'NameMongkol - วิเคราะห์ชื่อและตั้งชื่อมงคล',
@@ -87,7 +87,7 @@ export const metadata: Metadata = {
     card: 'summary_large_image',
     title: 'NameMongkol - วิเคราะห์ชื่อและตั้งชื่อมงคล',
     description: 'ตรวจชื่อ นามสกุล เบอร์ ลายมือ ออร่า และพลังมงคล พร้อมคำแนะนำที่อ่านง่าย',
-    images: [`${siteUrl}/api/og?variant=default`],
+    images: [`${siteUrl}/api/og/default.png`],
     creator: '@namemongkol',
   },
   alternates: {

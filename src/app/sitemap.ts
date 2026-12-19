@@ -1,7 +1,6 @@
 import { FINANCE_WALLPAPERS } from '@/data/financeWallpapers';
 import { MetadataRoute } from 'next';
-import { createClient } from '@supabase/supabase-js';
-import { articles as localArticles } from '@/data/articles';
+import { getPublishedArticles } from '@/lib/publishedArticles';
 import { siteUrl } from '@/lib/seo';
 import { isRedirectedArticleSlug } from '@/lib/articleRedirects';
 import { getPublishedNicknameCollections } from '@/lib/nicknameCollections';
@@ -21,9 +20,6 @@ export function dedupeSitemapEntries(entries: MetadataRoute.Sitemap): MetadataRo
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const baseUrl = siteUrl;
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-    const supabase = (supabaseUrl && supabaseKey) ? createClient(supabaseUrl, supabaseKey) : null;
 
     const routes = [
         '',
@@ -61,6 +57,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         '/palm-analysis',
         '/wallpapers',
         '/wallpapers/custom',
+        '/shop',
     ];
 
     const staticUrls: MetadataRoute.Sitemap = routes.map((path) => ({
@@ -99,36 +96,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         url: `${baseUrl}/names/by-birthday/${day}`,
     }));
 
-    let articleUrls: MetadataRoute.Sitemap = [];
-    try {
-        if (supabase) {
-            const { data: articles } = await supabase
-                .from('articles')
-                .select('slug, date, date_modified')
-                .eq('is_published', true);
-
-            if (articles) {
-                articleUrls = articles
-                    .filter((article) => !isRedirectedArticleSlug(article.slug))
-                    .map((article) => ({
-                    url: `${baseUrl}/articles/${encodeURIComponent(article.slug)}`,
-                    lastModified: toDate(article.date_modified || article.date),
-                }));
-            }
-        }
-    } catch (error) {
-        console.error('Sitemap generation error (articles):', error);
-    }
-
-    const localArticleUrls: MetadataRoute.Sitemap = localArticles
-        .filter((article) => !isRedirectedArticleSlug(article.slug))
-        .map((article) => ({
-        url: `${baseUrl}/articles/${encodeURIComponent(article.slug)}`,
-        lastModified: toDate(article.dateModified || article.date),
-    }));
-
-    const localArticleUrlsSet = new Set(localArticleUrls.map((article) => article.url));
-    const dbOnlyArticles = articleUrls.filter((article) => !localArticleUrlsSet.has(article.url));
+    const articleUrls: MetadataRoute.Sitemap = (await getPublishedArticles())
+        .filter(article => !isRedirectedArticleSlug(article.slug))
+        .map(article => ({
+            url: `${baseUrl}/articles/${encodeURIComponent(article.slug)}`,
+            lastModified: toDate(article.dateModified || article.date),
+        }));
 
     return dedupeSitemapEntries([
         ...staticUrls,
@@ -137,7 +110,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         ...wallpaperCategoryUrls,
         ...namingOverviewUrls,
         ...namingDayUrls,
-        ...localArticleUrls,
-        ...dbOnlyArticles,
+        ...articleUrls,
     ]);
 }

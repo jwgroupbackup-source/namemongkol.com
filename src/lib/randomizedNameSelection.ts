@@ -24,16 +24,20 @@ export function sampleRandomIndexes(
 ): number[] {
     const size = Math.max(0, Math.floor(total));
     const sampleSize = Math.min(size, Math.max(0, Math.floor(count)));
-    const indexes = Array.from({ length: size }, (_, index) => index);
+    // Sparse Fisher-Yates: only the positions swapped into the remaining
+    // range need storage when drawing ten names from a large catalog.
+    const swaps = new Map<number, number>();
+    const indexes: number[] = [];
 
     for (let index = 0; index < sampleSize; index += 1) {
         const remaining = size - index;
         const offset = Math.min(remaining - 1, Math.floor(random() * remaining));
         const selectedIndex = index + Math.max(0, offset);
-        [indexes[index], indexes[selectedIndex]] = [indexes[selectedIndex], indexes[index]];
+        indexes.push(swaps.get(selectedIndex) ?? selectedIndex);
+        swaps.set(selectedIndex, swaps.get(index) ?? index);
     }
 
-    return indexes.slice(0, sampleSize);
+    return indexes;
 }
 
 export function selectSeededRandomItems<T>(items: T[], count: number, seed: string): T[] {
