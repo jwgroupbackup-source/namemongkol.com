@@ -126,8 +126,10 @@ export function selectPublicNameCandidates<T extends CatalogName>(
         ? buckets.reduce((smallest, bucket) => bucket.length < smallest.length ? bucket : smallest)
         : catalog.all;
 
-    const filtered = sourceIndexes.map((index) => names[index]).filter((item) => {
-        if (filters.initial !== 'all' && getFirstThaiConsonant(item.name) !== filters.initial) return false;
+    // Initial membership is guaranteed by the bucket built above.
+    const candidates = sourceIndexes.map((index) => names[index]);
+    if (filters.day === 'all' && filters.gender === 'all') return candidates;
+    return candidates.filter((item) => {
         if (filters.day !== 'all' && !item.suitableDays.includes(filters.day)) return false;
         if (filters.gender === 'male' && item.gender !== 'male' && item.gender !== 'neutral') return false;
         if (filters.gender === 'female' && item.gender !== 'female' && item.gender !== 'neutral') return false;
@@ -135,5 +137,4 @@ export function selectPublicNameCandidates<T extends CatalogName>(
         return true;
     });
 
-    return filtered;
 }

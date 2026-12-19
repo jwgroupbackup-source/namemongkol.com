@@ -14,6 +14,7 @@ import { thaksaConfig, DayKey } from '@/data/thaksa';
 import { useLanguage } from '@/components/LanguageProvider';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
 import { trackEvent } from '@/lib/analytics';
+import { fetchSharedLiveStats } from '@/components/heroLiveStats';
 import { englishNameExplanation, englishNameStatusLabel } from '@/lib/englishNameDisplay';
 import {
     createPublicNamesRequestUrl,
@@ -251,7 +252,7 @@ export function NameRow({ name, englishName, englishNameStatus, englishNameSourc
 
 const UNLOCK_COST = 10;
 const UNLOCK_AMOUNT = 20;
-function createSearchSessionSeed() {
+function createReshuffleSeed() {
     if (typeof globalThis.crypto?.getRandomValues === 'function') {
         const values = new Uint32Array(1);
         globalThis.crypto.getRandomValues(values);
@@ -259,10 +260,6 @@ function createSearchSessionSeed() {
     }
 
     return Math.random().toString(36).slice(2);
-}
-
-function createFeaturedSeed(sessionSeed: string, filters: SearchFilters, rotation = 0) {
-    return `${sessionSeed}|${filters.day}|${filters.gender}|${filters.initial}|rotation-${rotation}`;
 }
 
 type PublicStats = {
@@ -319,10 +316,12 @@ type SearchFilters = {
 type SearchPageProps = {
     initialResult: SearchNamesResult;
     initialStats: PublicStats;
+    hasInitialStats: boolean;
+    previewSeedBucket: number;
     initialLetterPreviews: Record<ThaiNameInitial, LetterPreviewResult<SearchName, SearchSummary>>;
 };
 
-export default function SearchPage({ initialResult, initialStats, initialLetterPreviews }: SearchPageProps) {
+export default function SearchPage({ initialResult, initialStats, hasInitialStats, previewSeedBucket, initialLetterPreviews }: SearchPageProps) {
     const router = useRouter();
     const { t } = useLanguage();
     const [selectedDay, setSelectedDay] = useState<DayKey | 'all'>('all');
@@ -383,16 +382,9 @@ export default function SearchPage({ initialResult, initialStats, initialLetterP
     const [namesError, setNamesError] = useState<string | null>(null);
     const [filtersReady, setFiltersReady] = useState(false);
     const [publicStats, setPublicStats] = useState<PublicStats>(initialStats);
-    const [resultCache] = useState(() => {
-        const cache = new SearchResultLruCache<SearchNamesResult>(THAI_NAME_INITIALS.length + 16);
-        cache.set(createSearchResultCacheKey({ day: 'all', gender: 'all', initial: 'all' }, 1), initialResult);
-        return cache;
-    });
-    const searchSessionSeed = useRef(createSearchSessionSeed());
-    const featuredRotation = useRef(0);
+    const [resultCache] = useState(() => new SearchResultLruCache<SearchNamesResult>(THAI_NAME_INITIALS.length + 16));
     const activeFilterRequest = useRef<AbortController | null>(null);
     const latestFilterRequestId = useRef(0);
-    const prefetchedLetters = useRef<Set<string>>(new Set());
     const [pendingPages] = useState(() => new SearchRequestDeduplicator<SearchNamesResult>());
 
     const requestNamesPage = useCallback(async (
@@ -415,7 +407,7 @@ export default function SearchPage({ initialResult, initialStats, initialLetterP
                 throw new Error('ไม่สามารถโหลดรายชื่อจากฐานข้อมูลได้');
             }
             const result = payload as SearchNamesResult;
-            resultCache.set(cacheKey, result);
+            if (result.dataSource === 'database') resultCache.set(cacheKey, result);
             return result;
         }, options.signal);
     }, [pendingPages, resultCache]);
@@ -451,8 +443,10 @@ export default function SearchPage({ initialResult, initialStats, initialLetterP
     ) => {
         activeFilterRequest.current?.abort();
         const requestId = ++latestFilterRequestId.current;
-        const rotation = options.rotate ? ++featuredRotation.current : 0;
-        const featuredSeed = createFeaturedSeed(searchSessionSeed.current, filters, rotation);
+        // One CDN URL per filter during each server preview window. Only an
+        // explicit admin reshuffle needs an independent draw.
+        const seed = options.rotate ? createReshuffleSeed() : previewSeedBucket;
+        const featuredSeed = `${seed}|${filters.day}|${filters.gender}|${filters.initial}`;
         const cacheKey = createSearchResultCacheKey(filters, 1, featuredSeed);
         const cached = resultCache.get(cacheKey);
 
@@ -485,7 +479,24 @@ export default function SearchPage({ initialResult, initialStats, initialLetterP
                 activeFilterRequest.current = null;
             }
         }
-    }, [applyNamesResult, requestNamesPage, resultCache]);
+    }, [applyNamesResult, previewSeedBucket, requestNamesPage, resultCache]);
+
+    const applyFilters = useCallback((filters: SearchFilters) => {
+        setVisibleCount(10);
+        const immediateResult = getImmediateLetterResult(filters, initialLetterPreviews, initialResult);
+        if (!immediateResult) {
+            void loadFirstPage(filters);
+            return;
+        }
+
+        activeFilterRequest.current?.abort();
+        activeFilterRequest.current = null;
+        latestFilterRequestId.current += 1;
+        setNamesError(null);
+        setIsLoadingNames(false);
+        if ('page' in immediateResult) applyNamesResult(immediateResult);
+        else applyLetterPreview(immediateResult);
+    }, [applyLetterPreview, applyNamesResult, initialLetterPreviews, initialResult, loadFirstPage]);
 
     // URL fragments preserve useful filter state without creating crawlable faceted URLs.
     useEffect(() => {
@@ -505,27 +516,10 @@ export default function SearchPage({ initialResult, initialStats, initialLetterP
         setSelectedGender(filters.gender);
         setSelectedLetter(filters.initial);
         setFiltersReady(true);
-
-        const immediateResult = getImmediateLetterResult(filters, initialLetterPreviews, initialResult);
-        if (!immediateResult) {
-            void loadFirstPage(filters);
-        } else if ('page' in immediateResult) {
-            applyNamesResult(immediateResult);
-        } else {
-            applyLetterPreview(immediateResult);
-        }
-    }, [applyLetterPreview, applyNamesResult, initialLetterPreviews, initialResult, loadFirstPage]);
+        applyFilters(filters);
+    }, [applyFilters]);
 
     useEffect(() => () => activeFilterRequest.current?.abort(), []);
-
-    // Prepare only the next rotation for the currently selected filters.
-    // This never applies results or changes the free/paid visible-name limit.
-    useEffect(() => {
-        if (!filtersReady || selectedLetter === 'all' || isLoadingNames || total === 0) return;
-        const filters: SearchFilters = { day: selectedDay, gender: selectedGender, initial: selectedLetter };
-        const featuredSeed = createFeaturedSeed(searchSessionSeed.current, filters, featuredRotation.current + 1);
-        void requestNamesPage(filters, 1, { featuredSeed }).catch(() => { /* Foreground requests retain their normal retry/error UI. */ });
-    }, [filtersReady, selectedDay, selectedGender, selectedLetter, isLoadingNames, names, total, requestNamesPage]);
 
     useEffect(() => {
         if (!filtersReady) return;
@@ -538,31 +532,13 @@ export default function SearchPage({ initialResult, initialStats, initialLetterP
     }, [filtersReady, selectedDay, selectedGender, selectedLetter]);
 
     useEffect(() => {
-        const fetchPublicStats = async () => {
-            try {
-                const res = await fetch('/api/public/stats');
-                const json = await res.json();
-
-                if (!json?.success || !json?.stats) return;
-
-                const stats = json.stats as Partial<PublicStats>;
-
-                setPublicStats({
-                    totalAnalyses: typeof stats.totalAnalyses === 'number' ? stats.totalAnalyses : 0,
-                    weeklyAnalyses: typeof stats.weeklyAnalyses === 'number' ? stats.weeklyAnalyses : 0,
-                    totalUsers: typeof stats.totalUsers === 'number' ? stats.totalUsers : 0,
-                    avgRating: typeof stats.avgRating === 'number' ? stats.avgRating : 0,
-                    reviewCount: typeof stats.reviewCount === 'number' ? stats.reviewCount : 0,
-                    totalNames: typeof stats.totalNames === 'number' ? stats.totalNames : 0,
-                    totalPremiumNames: typeof stats.totalPremiumNames === 'number' ? stats.totalPremiumNames : 0,
-                });
-            } catch (err) {
-                console.error('Error fetching public stats:', err);
-            }
-        };
-
-        fetchPublicStats();
-    }, []);
+        if (hasInitialStats) return;
+        let cancelled = false;
+        void fetchSharedLiveStats().then(({ success, stats }) => {
+            if (!cancelled && success) setPublicStats(stats);
+        }).catch(() => { /* Keep the server fallback until the next visit. */ });
+        return () => { cancelled = true; };
+    }, [hasInitialStats]);
 
     const gradeStats = !isLoadingNames && !namesError && total > 0 ? summary.grades : null;
 
@@ -583,45 +559,11 @@ export default function SearchPage({ initialResult, initialStats, initialLetterP
         }).format(new Date(initialResult.summary.latestCreatedAt))
         : 'อัปเดตต่อเนื่อง';
 
-    // Reset to page 1 when filters change is now handled in event handlers
-
-
-
     const handleDayChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
         const day = e.target.value as DayKey | 'all';
         setSelectedDay(day);
-        setVisibleCount(10);
-        void loadFirstPage({ day, gender: selectedGender, initial: selectedLetter });
+        applyFilters({ day, gender: selectedGender, initial: selectedLetter });
     };
-
-    const prefetchLetter = useCallback((letter: string) => {
-        if (letter === 'all' || prefetchedLetters.current.has(letter)) return;
-        const filters: SearchFilters = { day: 'all', gender: 'all', initial: letter };
-        const cacheKey = createSearchResultCacheKey(filters, 1);
-        if (resultCache.get(cacheKey)) {
-            prefetchedLetters.current.add(letter);
-            return;
-        }
-        prefetchedLetters.current.add(letter);
-        void requestNamesPage(filters, 1).catch(() => {
-            prefetchedLetters.current.delete(letter);
-        });
-    }, [requestNamesPage, resultCache]);
-
-    const handleLetterHover = useCallback((letter: string) => {
-        if (letter === selectedLetter) return;
-        // For initial-only filters (most common hover case), prefetch the static endpoint
-        prefetchLetter(letter);
-        // Also prefetch with current day/gender combo if they differ from 'all'
-        if (selectedDay !== 'all' || selectedGender !== 'all') {
-            const filters: SearchFilters = { day: selectedDay, gender: selectedGender, initial: letter };
-            const featuredSeed = createFeaturedSeed(searchSessionSeed.current, filters);
-            const cacheKey = createSearchResultCacheKey(filters, 1, featuredSeed);
-            if (!resultCache.get(cacheKey)) {
-                void requestNamesPage(filters, 1, { featuredSeed }).catch(() => {/* silent */});
-            }
-        }
-    }, [selectedLetter, selectedDay, selectedGender, prefetchLetter, requestNamesPage, resultCache]);
 
     const handleLetterChange = (letter: string) => {
         if (letter === selectedLetter && !namesError) {
@@ -638,26 +580,7 @@ export default function SearchPage({ initialResult, initialStats, initialLetterP
             return;
         }
         setSelectedLetter(letter);
-        setVisibleCount(10);
-        const filters: SearchFilters = { day: selectedDay, gender: selectedGender, initial: letter };
-        const immediateResult = getImmediateLetterResult(filters, initialLetterPreviews, initialResult);
-
-        if (!immediateResult) {
-            void loadFirstPage(filters, { rotate: letter !== 'all' });
-            return;
-        }
-
-        activeFilterRequest.current?.abort();
-        activeFilterRequest.current = null;
-        latestFilterRequestId.current += 1;
-        setNamesError(null);
-        setIsLoadingNames(false);
-
-        if ('page' in immediateResult) {
-            applyNamesResult(immediateResult);
-        } else {
-            applyLetterPreview(immediateResult);
-        }
+        applyFilters({ day: selectedDay, gender: selectedGender, initial: letter });
     };
 
     const handleRotateLetterNames = () => {
@@ -676,8 +599,7 @@ export default function SearchPage({ initialResult, initialStats, initialLetterP
     const handleGenderChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
         const gender = e.target.value as SearchFilters['gender'];
         setSelectedGender(gender);
-        setVisibleCount(10);
-        void loadFirstPage({ day: selectedDay, gender, initial: selectedLetter });
+        applyFilters({ day: selectedDay, gender, initial: selectedLetter });
     };
 
     const handleUnlock = async () => {
@@ -1039,7 +961,6 @@ export default function SearchPage({ initialResult, initialStats, initialLetterP
                                     key={letter}
                                     type="button"
                                     onClick={() => handleLetterChange(letter)}
-                                    onPointerEnter={() => handleLetterHover(letter)}
                                     aria-pressed={selectedLetter === letter}
                                     aria-label={isAdmin && selectedLetter === letter
                                         ? `เปลี่ยนรายชื่อขึ้นต้นด้วย ${letter} อีก 10 ชื่อ`

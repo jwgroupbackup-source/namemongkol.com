@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Image from 'next/image';
 import { BookOpen } from 'lucide-react';
+import { getArticleThumbnail } from '@/lib/articleThumbnails';
 
 interface ArticleImageProps {
     src?: string;
@@ -26,6 +27,7 @@ export const ArticleImage: React.FC<ArticleImageProps> = ({
     variant = 'card',
 }) => {
     const [failedSrc, setFailedSrc] = useState<string | null>(null);
+    const [failedThumbnail, setFailedThumbnail] = useState<string | null>(null);
     const hasError = Boolean(src && failedSrc === src);
 
     if (!src || hasError) {
@@ -51,7 +53,27 @@ export const ArticleImage: React.FC<ArticleImageProps> = ({
         detail: '(max-width: 768px) 92vw, 768px',
         wide: '(max-width: 768px) 96vw, (max-width: 1200px) 92vw, 1040px',
     }[variant];
-    const quality = 75;
+    const imageClass = `${objectFitClass} transition-transform duration-500 ${className || 'group-hover:scale-105'}`;
+    const thumbnail = (variant === 'card' || variant === 'related') && failedThumbnail !== src
+        ? getArticleThumbnail(src) : null;
+
+    if (thumbnail) {
+        // The build already resized and encoded these two responsive sources.
+        return (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+                {...thumbnail}
+                alt={alt}
+                sizes={resolvedSizes}
+                fetchPriority={priority ? 'high' : 'auto'}
+                loading={priority ? 'eager' : 'lazy'}
+                decoding="async"
+                className={`absolute inset-0 h-full w-full ${imageClass}`}
+                style={{ objectPosition }}
+                onError={() => setFailedThumbnail(src)}
+            />
+        );
+    }
 
     return (
         <Image
@@ -60,12 +82,12 @@ export const ArticleImage: React.FC<ArticleImageProps> = ({
             fill
             priority={priority}
             loading={priority ? 'eager' : 'lazy'}
-            className={`${objectFitClass} transition-transform duration-500 ${className || 'group-hover:scale-105'}`}
+            className={imageClass}
             style={{ objectPosition }}
             sizes={resolvedSizes}
             onError={() => setFailedSrc(src)}
             unoptimized={isExternal}
-            quality={quality}
+            quality={75}
         />
     );
 };

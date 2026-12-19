@@ -16,6 +16,7 @@
 
 # next.js
 /.next/
+/public/article-cards/
 /out/
 
 # production

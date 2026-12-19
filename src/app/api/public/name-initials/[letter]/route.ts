@@ -36,7 +36,8 @@ export async function GET(
         ...result,
     }, {
         headers: {
-            'Cache-Control': 'public, s-maxage=600, stale-while-revalidate=2592000',
+            'Cache-Control': result.dataSource === 'database'
+                ? 'public, s-maxage=600, stale-while-revalidate=600' : 'no-store',
         },
     });
 }

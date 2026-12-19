@@ -33,13 +33,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${baseUrl}/api/og?variant=default&title=ค้นหาชื่อมงคล&subtitle=ฐานข้อมูลอัปเดตต่อเนื่อง%20พร้อมความหมายและเลขศาสตร์&tag=Lucky%20Names`],
+        images: [`${baseUrl}/api/og/search.png`],
     },
     twitter: {
         card: 'summary_large_image',
         title: searchPageTitle,
         description: searchPageDescription,
-        images: [`${baseUrl}/api/og?variant=default&title=ค้นหาชื่อมงคล`],
+        images: [`${baseUrl}/api/og/search.png`],
     },
 };
 
@@ -200,6 +200,8 @@ export default async function SearchPage() {
             <ClientPage
                 initialResult={initialResult}
                 initialStats={aggregate.stats}
+                hasInitialStats={aggregate.success}
+                previewSeedBucket={previewSeedBucket}
                 initialLetterPreviews={initialLetterPreviews}
             />
             <section id="auspicious-name-pillar" className="w-full bg-[#f8f8fc] px-4 pb-12 pt-12 text-[#1a1a3e]">

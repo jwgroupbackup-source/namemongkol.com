@@ -13,6 +13,7 @@ import { getMeaningDiscoveryNames, getNameMeaningModel } from './nameMeaningCata
 import MeaningDetail from '@/app/meaning/MeaningDetail';
 import MeaningHub, { generateMetadata as hubMetadata } from '@/app/meaning/page';
 import MeaningPage, { generateMetadata as detailMetadata } from '@/app/meaning/[name]/page';
+import { dynamicParams, generateStaticParams } from '@/app/meaning/featured/[name]/page';
 import { siteUrl } from './seo';
 import { fetchAllPublicNames } from './publicNames';
 
@@ -51,6 +52,18 @@ describe('reviewed meaning pages', () => {
         const entry = buildMeaningCatalog([record('ธนกร', { pronunciationStatus: 'approved', pronunciation: ' ทะ-นะ-กอน ', pronunciationVariants: [' ทน-นะ-กอน ', 'ทน-นะ-กอน'] })])[0];
         expect(entry.pronunciation).toBe('ทะ-นะ-กอน');
         expect(entry.pronunciationVariants).toEqual(['ทน-นะ-กอน']);
+    });
+
+    it('prepares only editorial names and keeps arbitrary lookups out of the static routes and images', async () => {
+        expect(generateStaticParams()).toEqual(meaningDiscoverySeeds.map(name => ({ name })));
+        expect(dynamicParams).toBe(false);
+        state.records = [record('ธนกร')];
+        const known = { params: Promise.resolve({ name: 'ธนกร' }) };
+        await MeaningPage(known);
+        expect((await detailMetadata(known)).openGraph?.images).toEqual([`${siteUrl}/api/og/meaning-${encodeURIComponent('ธนกร')}.png`]);
+        const unknown = { params: Promise.resolve({ name: 'ชื่อใหม่' }) };
+        await MeaningPage(unknown);
+        expect((await detailMetadata(unknown)).openGraph?.images).toEqual([`${siteUrl}/api/og/meaning.png`]);
     });
 
     it('normalizes Thai paths and rejects malformed, non-Thai and executable input', () => {

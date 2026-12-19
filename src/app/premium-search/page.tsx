@@ -1,7 +1,7 @@
 import { Metadata } from 'next';
 import ClientPage from './ClientPage';
 import { fetchPremiumPublishedCount } from '@/lib/premiumNameDetails';
-import { ogImageUrl, siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import { namingBrandDescription, premiumCurationDescription, namingScienceNames, premiumSearchDescription } from '@/data/namingApproach';
 import { NamingApproachSummary } from '@/components/NamingApproachSummary';
 import { premiumSearchFaqItems, premiumSearchTitle } from '@/data/premiumSearchSeo';
@@ -9,7 +9,7 @@ import { PremiumSearchGuide } from './components/PremiumSearchGuide';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
 
 const baseUrl = siteUrl.replace(/\/$/, '');
-const socialImage = ogImageUrl({ title: premiumSearchTitle, subtitle: 'คัดชื่อ แล้วตรวจร่วมกับนามสกุล', tag: 'Pro' });
+const socialImage = staticOgUrl('premium-search');
 export const revalidate = 600;
 
 export const metadata: Metadata = {

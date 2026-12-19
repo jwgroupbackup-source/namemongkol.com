@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import ClientHome from './ClientHome';
-import { ogImageUrl, siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import { namingBrandDescription, namingScienceNames, namingContentUpdatedAt } from '@/data/namingApproach';
 import { NamingApproachSummary } from '@/components/NamingApproachSummary';
 import { CelebrityNamePreview } from '@/components/celebrity-names/CelebrityNamePreview';
@@ -10,11 +10,7 @@ import { CelebrityNamePreview } from '@/components/celebrity-names/CelebrityName
 const baseUrl = siteUrl.replace(/\/$/, '');
 const pageTitle = 'NameMongkol | ค้นหาและวิเคราะห์ชื่อมงคลตามวันเกิด';
 const pageDescription = `${namingBrandDescription} พร้อมฐานรายชื่อพรีเมียมที่ทีมงานคัดกรองล่วงหน้าตามทั้ง 4 ศาสตร์`;
-const homeOgImage = ogImageUrl({
-  variant: 'default',
-  title: 'NameMongkol ศูนย์รวมเครื่องมือชื่อมงคล',
-  subtitle: 'ค้นหาชื่อ วิเคราะห์ชื่อ ตั้งชื่อลูก และเปลี่ยนชื่อ',
-});
+const homeOgImage = staticOgUrl('home');
 
 const brandServices = [
   {

@@ -29,6 +29,7 @@ import PremiumAlphabetBar from './components/PremiumAlphabetBar';
 import PremiumSEOSection from './components/PremiumSEOSection';
 import { PremiumSearchIntro } from './components/PremiumSearchIntro';
 import { trackEvent } from '@/lib/analytics';
+import { fetchSharedLiveStats } from '@/components/heroLiveStats';
 import { usePremiumNameCatalog } from '@/hooks/usePremiumNameCatalog';
 
 interface ScoreDropdownProps {
@@ -211,9 +212,8 @@ export default function ClientPage() {
     useEffect(() => {
         const fetchPublicStats = async () => {
             try {
-                const res = await fetch('/api/public/stats');
-                const json = await res.json();
-                const totalNames = json?.stats?.totalNames;
+                const { success, stats } = await fetchSharedLiveStats();
+                const totalNames = success ? stats.totalNames : undefined;
                 if (typeof totalNames === 'number') {
                     setFreeNamesCount(totalNames);
                 }
