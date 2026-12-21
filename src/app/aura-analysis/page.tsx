@@ -2,7 +2,7 @@ import React, { Suspense } from 'react';
 import { Metadata } from 'next';
 import ClientPage from './ClientPage';
 import { AuraSeoContent } from '@/components/AuraSeoContent';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 const baseUrl = siteUrl.replace(/\/$/, '');
 
@@ -17,13 +17,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${baseUrl}/api/og?variant=aura`],
+        images: [staticOgUrl('aura-analysis')],
     },
     twitter: {
         card: 'summary_large_image',
         title: 'วิเคราะห์ออร่าและตัวตนผ่านชื่อ ด้วย AI | NameMongkol',
         description: 'ค้นพบบุคลิกภาพ ออร่า และพลังงานที่ซ่อนอยู่ในชื่อของคุณ AI วิเคราะห์ Archetype สีมงคล อาชีพที่เหมาะ',
-        images: [`${baseUrl}/api/og?variant=aura`],
+        images: [staticOgUrl('aura-analysis')],
     },
     alternates: {
         canonical: `${baseUrl}/aura-analysis`,

@@ -3,21 +3,12 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Sparkles, Users, TrendingUp, Star, Heart, Phone, Hand, X, Download, Crown } from 'lucide-react';
 import { auspiciousNames } from '@/data/auspiciousNames';
-import { fetchSharedLiveStats, STATS_POLL_MS } from './heroLiveStats';
+import { fetchSharedLiveStats, formatOnlineActivity, ONLINE_STATS_POLL_MS } from './heroLiveStats';
+import type { PublicAggregateStats } from '@/lib/publicStats';
 
 type MessageType = 'analysis' | 'grade' | 'online' | 'review' | 'phone' | 'palm' | 'wallpaper' | 'premium';
 
-interface LiveStats {
-    onlineNow: number;
-    counts: {
-        analysis: number;
-        wallpaper: number;
-        phone: number;
-        palm: number;
-        premium: number;
-        total: number;
-    };
-}
+type LiveStats = Pick<PublicAggregateStats, 'onlineNow' | 'counts' | 'ts'>;
 
 interface TickerMessage {
     id: number;
@@ -97,17 +88,10 @@ const gradeMessages = (stats: LiveStats | null): TickerMessage => {
 };
 
 const onlineMessages = (stats: LiveStats | null): TickerMessage => {
-    const count = stats?.onlineNow ?? 0;
-    const isReal = stats !== null;
-    const templates = [
-        () => `${count} คนกำลังใช้งานตอนนี้`,
-        () => `ขณะนี้มี ${count} คนออนไลน์`,
-        () => isReal ? `${count} คนออนไลน์อยู่ในขณะนี้ 🟢` : `มีผู้ใช้งาน ${count} คน ในขณะนี้`,
-    ];
     return {
         id: Date.now() + Math.random(),
         type: 'online',
-        message: pick(templates)(),
+        message: stats ? formatOnlineActivity(stats.onlineNow, stats.ts) : '',
         icon: Users,
         color: 'text-emerald-400',
     };
@@ -265,17 +249,17 @@ export const LiveTicker: React.FC = () => {
 
         const fetchStats = async () => {
             if (document.visibilityState === 'hidden' || Date.now() < nextRefreshAt) return;
-            nextRefreshAt = Date.now() + STATS_POLL_MS;
+            nextRefreshAt = Date.now() + ONLINE_STATS_POLL_MS;
             try {
-                const data: LiveStats = await fetchSharedLiveStats();
-                if (active) setLiveStats(data);
+                const data = await fetchSharedLiveStats();
+                if (active) setLiveStats(data.success && Number.isFinite(Date.parse(data.ts)) ? data : null);
             } catch {
-                // Silently fail — LiveTicker continues with random messages
+                if (active) setLiveStats(null);
             }
         };
         fetchStats();
         document.addEventListener('visibilitychange', fetchStats);
-        const interval = setInterval(fetchStats, STATS_POLL_MS);
+        const interval = setInterval(fetchStats, ONLINE_STATS_POLL_MS);
         return () => {
             active = false;
             clearInterval(interval);

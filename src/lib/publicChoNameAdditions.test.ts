@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: () => ({
-    select: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }),
+    select: () => ({ order: () => ({ range: async () => ({ data: [{ name: 'กมล', publication_status: 'published' }], error: null }) }) }),
 }) }) }));
 
 import { publicInitialChoNames } from '@/data/publicInitialChoNames';
@@ -13,6 +13,11 @@ import { premiumSearchNamesRaw } from '@/data/premiumSearchNames';
 import { romanizeReading } from '../../scripts/lib/thai-romanization.mjs';
 
 describe('free search ช additions', () => {
+    beforeEach(() => {
+        vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://example.supabase.co');
+        vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'mock-key');
+    });
+    afterEach(() => { vi.unstubAllEnvs(); });
     it('covers all supplemental names with pending spelling suggestions from their supplied readings', () => {
         for (const item of mergePublicChoNames([])) {
             expect(item.englishName).toBe(romanizeReading(item.pronunciation).englishName);

@@ -2,29 +2,23 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { calculateScore } from '@/utils/numerologyUtils';
 import { analyzeNameSuitability } from '@/utils/thaksaUtils';
+import { getWithdrawnNames, nameKey } from '@/lib/nameVisibility';
 
-const POPULAR_NAMES_REVALIDATE_SECONDS = 86400;
-
-export const revalidate = 86400; // Cache 24 hours
+export const revalidate = 3600;
 
 const getSupabase = () => createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL || 'http://dummy.supabase.co',
     process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || 'dummy_anon_key',
 );
 
-interface NameItem {
-    name: string;
-    gender: string;
-}
-
 export async function GET() {
     const supabase = getSupabase();
     
     try {
-        const { data, error } = await supabase
-            .from('auspicious_names')
-            .select('name, gender')
-            .limit(2000); 
+        const [{ data, error }, hidden] = await Promise.all([
+            supabase.from('auspicious_names').select('name').limit(2000),
+            getWithdrawnNames(),
+        ]);
 
         if (error) {
             console.error('Error fetching popular names:', error);
@@ -33,7 +27,7 @@ export async function GET() {
 
         if (data && data.length > 0) {
             // สุ่มชื่อจากผลลัพธ์
-            const shuffled = (data as NameItem[]).sort(() => 0.5 - Math.random());
+            const shuffled = data.filter(item => !hidden.has(nameKey(item.name))).sort(() => 0.5 - Math.random());
             
             const processed = shuffled.map((item) => ({
                 name: item.name,
@@ -60,18 +54,19 @@ export async function GET() {
                 data: top10
             }, {
                 headers: {
-                    'Cache-Control': `public, s-maxage=${POPULAR_NAMES_REVALIDATE_SECONDS}, stale-while-revalidate=604800`,
+                    'Cache-Control': 'public, max-age=0, s-maxage=3600, must-revalidate',
+                    'Vercel-Cache-Tag': 'public-names',
                 },
             });
         }
 
-        return NextResponse.json({ success: true, data: [] });
+        return NextResponse.json({ success: true, data: [] }, { headers: { 'Cache-Control': 'no-store' } });
 
     } catch (err) {
         console.error('Failed to fetch /popular-names:', err);
         return NextResponse.json(
             { success: false, data: [] },
-            { status: 500 }
+            { status: 500, headers: { 'Cache-Control': 'no-store' } }
         );
     }
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { canonicalUrl, ogImageUrl } from '@/lib/seo';
+import { canonicalUrl, staticOgUrl } from '@/lib/seo';
 import CompareNamesClient from './ClientPage';
 import { CompareNamesViewStats } from './CompareNamesViewStats';
 import styles from './comparison.module.css';
@@ -10,8 +10,8 @@ const description = 'เปรียบเทียบชื่อจริง 2
 export const metadata: Metadata = {
   title: { absolute: title }, description,
   alternates: { canonical: canonicalUrl('/compare-names') },
-  openGraph: { title, description, url: canonicalUrl('/compare-names'), locale: 'th_TH', type: 'website', images: [ogImageUrl({ title: 'เปรียบเทียบชื่อมงคลฟรี', subtitle: 'เห็นผลข้างกัน เลือกชื่อที่ใช่', tag: 'Name Comparison' })] },
-  twitter: { card: 'summary_large_image', title, description },
+  openGraph: { title, description, url: canonicalUrl('/compare-names'), locale: 'th_TH', type: 'website', images: [staticOgUrl('compare-names')] },
+  twitter: { card: 'summary_large_image', title, description, images: [staticOgUrl('compare-names')] },
 };
 
 export default function CompareNamesPage() {

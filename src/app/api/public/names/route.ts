@@ -2,17 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { thaksaConfig, type DayKey } from '@/data/thaksa';
 import { queryPublicNames, type PublicNameGender } from '@/lib/publicNames';
 
-const NAMES_REVALIDATE_SECONDS = 600;
+import { publicNameHeaders } from '@/lib/nameResponseCache';
 
-// Keep public search close to the database while still caching enough for Vercel Free.
-export const revalidate = 600;
+export const revalidate = 3600;
 
 export async function GET(request: NextRequest) {
     try {
         const params = request.nextUrl.searchParams;
         const rawDay = params.get('day') ?? 'all';
         const rawGender = params.get('gender') ?? 'all';
-        const day = rawDay === 'all' || rawDay in thaksaConfig ? rawDay as DayKey | 'all' : 'all';
+        const day = rawDay === 'all' || Object.hasOwn(thaksaConfig, rawDay) ? rawDay as DayKey | 'all' : 'all';
         const gender = ['all', 'male', 'female', 'neutral'].includes(rawGender)
             ? rawGender as PublicNameGender | 'all'
             : 'all';
@@ -34,17 +33,14 @@ export async function GET(request: NextRequest) {
             success: true,
             ...result,
         }, {
-            headers: {
-                'Cache-Control': result.dataSource === 'database'
-                    ? `public, s-maxage=${NAMES_REVALIDATE_SECONDS}, stale-while-revalidate=600` : 'no-store',
-            },
+            headers: publicNameHeaders(params, result.dataSource),
         });
 
     } catch (err) {
         console.error('Failed to fetch /names:', err);
         return NextResponse.json(
             { success: false, data: [], total: 0, page: 1, pageSize: 30, totalPages: 1 },
-            { status: 500 }
+            { status: 500, headers: { 'Cache-Control': 'no-store' } }
         );
     }
 }

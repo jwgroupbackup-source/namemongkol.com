@@ -5,8 +5,8 @@ import { ChangeNameProLink, NamingArticleJourney } from '@/components/names/Nami
 import { getArticleNamingJourney, NAMING_ARTICLE_PROFILES } from '@/lib/articleNamingJourney';
 import { ArticleNameFilter } from '@/components/names/ArticleNameFilter';
 import nameTableStyles from '@/components/names/article-name-filter.module.css';
-import { articleAbsoluteTitle, prepareNameArticleTables } from '@/lib/articleNameTables';
-import { getMeaningDiscoveryEntries } from '@/lib/nameMeaningCatalog';
+import { articleAbsoluteTitle, enhanceNameArticleTables } from '@/lib/articleNameTables';
+import { getVisibleNameArticle } from '@/lib/articleNameTableCache';
 import { getRelatedArticles } from '@/lib/relatedArticles';
 
 import Link from 'next/link';
@@ -62,7 +62,7 @@ export async function generateStaticParams() {
 }
 
 // Metadata and the rendered article must use the same version within a request.
-const getArticle = cache(async (slug: string): Promise<Article | null> => {
+const getArticle = cache(async (slug: string) => {
     const mapped = await getPublishedArticle(slug);
     if (!mapped) return null;
 
@@ -86,7 +86,7 @@ const getArticle = cache(async (slug: string): Promise<Article | null> => {
         mapped.dateModified = palmistryMetaOverrides.dateModified;
     }
 
-    return mapped;
+    return getVisibleNameArticle(mapped);
 });
 
 function stripHtml(value: string) {
@@ -430,7 +430,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
         return { alternates: { canonical: `${siteUrl}/articles/${ARTICLE_REDIRECT_MAP[slug]}` } };
     }
 
-    const article = (await getArticle(slug)) as Article | null;
+    const article = (await getArticle(slug))?.article;
 
     if (!article) {
         return {
@@ -509,11 +509,12 @@ export default async function ArticlePage({ params }: Props) {
         permanentRedirect(`/articles/${ARTICLE_REDIRECT_MAP[slug]}`);
     }
 
-    const article = (await getArticle(slug)) as Article;
+    const prepared = await getArticle(slug);
 
-    if (!article) {
+    if (!prepared) {
         return notFound();
     }
+    const { article, meanings } = prepared;
 
     // ── Canonical base URL (consistent across metadata & JSON-LD) ──
     const baseUrl = siteUrl;
@@ -547,7 +548,7 @@ export default async function ArticlePage({ params }: Props) {
         article,
         !isEditorialArticle(article.slug)
     );
-    const nameTables = await prepareNameArticleTables(normalizedArticleHtml, slug, getMeaningDiscoveryEntries);
+    const nameTables = enhanceNameArticleTables(normalizedArticleHtml, slug, meanings);
     const articleContentHtml = nameTables.html;
     const namingProfile = NAMING_ARTICLE_PROFILES[article.slug];
 

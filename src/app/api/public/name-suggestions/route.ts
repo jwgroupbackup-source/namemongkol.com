@@ -9,7 +9,9 @@ export async function GET(request: NextRequest) {
   try {
     const { allNames, dataSource } = await fetchPublicNamesWithSource(false);
     return NextResponse.json({ success: true, data: selectNameSuggestions(allNames, query) }, {
-      headers: { 'Cache-Control': dataSource === 'database' ? 'public, s-maxage=600, stale-while-revalidate=600' : 'no-store' },
+      headers: dataSource === 'database'
+        ? { 'Cache-Control': 'public, max-age=0, s-maxage=600, stale-while-revalidate=60', 'Vercel-Cache-Tag': 'public-names' }
+        : { 'Cache-Control': 'no-store' },
     });
   } catch {
     return NextResponse.json({ success: false, data: [] }, { status: 503 });

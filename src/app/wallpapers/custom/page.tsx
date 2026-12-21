@@ -3,7 +3,7 @@ import Script from 'next/script';
 import { Suspense } from 'react';
 import CustomWallpaperSeoContent from '@/components/CustomWallpaperSeoContent';
 import ClientPage from '../ClientPage';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 export const metadata: Metadata = {
     title: 'สร้างวอลเปเปอร์มงคลแบบส่วนตัว | NameMongkol',
@@ -22,13 +22,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${siteUrl}/api/og?variant=default&title=สร้างวอลเปเปอร์มงคล&subtitle=ออกแบบส่วนตัวด้วย%20AI&tag=Custom%20Wallpaper`],
+        images: [staticOgUrl('wallpapers-custom')],
     },
     twitter: {
         card: 'summary_large_image',
         title: 'สร้างวอลเปเปอร์มงคลแบบส่วนตัว | NameMongkol',
         description: 'สร้างภาพวอลเปเปอร์มงคลจากชื่อและเป้าหมายของคุณ พร้อมใช้งานทันทีบนมือถือ',
-        images: [`${siteUrl}/api/og?variant=default&title=สร้างวอลเปเปอร์มงคล&subtitle=ออกแบบส่วนตัวด้วย%20AI&tag=Custom%20Wallpaper`],
+        images: [staticOgUrl('wallpapers-custom')],
     },
     alternates: {
         canonical: `${siteUrl}/wallpapers/custom`,

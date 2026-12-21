@@ -68,7 +68,14 @@ function getSupabaseClient() {
     return createClient(supabaseUrl, supabaseKey, { auth: { persistSession: false } });
 }
 
-function toQueryError(error: DatabaseQueryError): DatabaseQueryError {
+function cacheableSchemaError(error: DatabaseQueryError, excluded: readonly string[]): DatabaseQueryError {
+    // Only a missing optional field is safe to remember. Returning a network
+    // or authorization error here would make the retry button fail for an hour.
+    // Some older premium_names tables contain just the name column. Let the
+    // legacy name-only query handle that specific schema response.
+    const missingMeaning = (error.code === '42703' || error.code === 'PGRST204')
+        && /\bmeaning\b/i.test(error.message);
+    if (!missingMeaning && !missingNameColumn(error, excluded)) throw new Error('Premium catalog read failed');
     return {
         message: error.message,
         code: error.code,
@@ -80,35 +87,35 @@ function toQueryError(error: DatabaseQueryError): DatabaseQueryError {
 const fetchPremiumNamePage = unstable_cache(
     async (from: number, withDetails = true, excluded: string[] = []): Promise<{ rows: PremiumNameRow[]; error: DatabaseQueryError | null }> => {
         const supabase = getSupabaseClient();
-        if (!supabase) return { rows: [], error: { message: 'Supabase credentials are not configured.' } };
+        if (!supabase) throw new Error('Supabase credentials are not configured.');
         const { data, error } = await supabase
             .from('premium_names')
             .select(nameColumns(withDetails ? 'name, pronunciation, meaning, english_name, pronunciation_status, meaning_status' : 'name', excluded))
             .order('name', { ascending: true })
             .range(from, from + DATABASE_PAGE_SIZE - 1);
-        return error
-            ? { rows: [], error: toQueryError(error) }
-            : { rows: (data ?? []) as unknown as PremiumNameRow[], error: null };
+        if (error) return { rows: [], error: cacheableSchemaError(error, excluded) };
+        if (!Array.isArray(data)) throw new Error('Incomplete premium catalog response');
+        return { rows: data as unknown as PremiumNameRow[], error: null };
     },
     ['public-premium-name-list-page-v2-details'],
-    { revalidate: 600, tags: ['premium-names'] },
+    { revalidate: 3600, tags: ['premium-names'] },
 );
 
 const fetchAuspiciousNameDetailPage = unstable_cache(
     async (mode: DetailQueryMode, from: number, withEnglish = true, excluded: string[] = []): Promise<{ rows: AuspiciousNameDetailRow[]; error: DatabaseQueryError | null }> => {
         const supabase = getSupabaseClient();
-        if (!supabase) return { rows: [], error: { message: 'Supabase credentials are not configured.' } };
+        if (!supabase) throw new Error('Supabase credentials are not configured.');
         const { data, error } = await supabase
             .from('auspicious_names')
             .select(nameColumns(DETAIL_COLUMNS[mode] + (withEnglish ? ", english_name" : ""), excluded))
             .order('name', { ascending: true })
             .range(from, from + DATABASE_PAGE_SIZE - 1);
-        return error
-            ? { rows: [], error: toQueryError(error) }
-            : { rows: (data ?? []) as unknown as AuspiciousNameDetailRow[], error: null };
+        if (error) return { rows: [], error: cacheableSchemaError(error, excluded) };
+        if (!Array.isArray(data)) throw new Error('Incomplete name visibility response');
+        return { rows: data as unknown as AuspiciousNameDetailRow[], error: null };
     },
     ['public-premium-name-detail-page-v3-editorial-corrections'],
-    { revalidate: 600, tags: ['premium-names', 'public-names'] },
+    { revalidate: 3600, tags: ['premium-names', 'public-names'] },
 );
 
 async function readAllPages<T>(readPage: (from: number, excluded: string[]) => Promise<{ rows: T[]; error: DatabaseQueryError | null }>, excluded: string[] = []): Promise<{ rows: T[]; error: DatabaseQueryError | null }> {
@@ -190,7 +197,7 @@ export function buildPublicPremiumNameDetails(
     return records;
 }
 
-export async function fetchPublicPremiumNameDetails(): Promise<PublicPremiumNameDetail[]> {
+async function readCatalogRows() {
     let premiumResult = await readAllPages((from, excluded) => fetchPremiumNamePage(from, true, excluded));
     if (premiumResult.error && isMissingReviewColumn(premiumResult.error)) premiumResult = await readAllPages((from) => fetchPremiumNamePage(from, false));
     if (premiumResult.error) throw new Error(`Premium name query failed: ${premiumResult.error.message}`);
@@ -210,20 +217,31 @@ export async function fetchPublicPremiumNameDetails(): Promise<PublicPremiumName
     }
     if (lastError) throw new Error(`Premium name detail query failed: ${lastError.message}`);
 
-    return buildPublicPremiumNameDetails(premiumResult.rows, detailRows);
+    return { premiumRows: premiumResult.rows, detailRows };
 }
 
-// Cache the scalar rather than a second copy of the multi-megabyte catalog.
-// Both tags matter: shared editorial changes can hide a premium name too.
-const getCachedPremiumPublishedCount = unstable_cache(
-    async () => (await fetchPublicPremiumNameDetails()).length,
-    ['premium-published-count-v1'],
-    { revalidate: 600, tags: ['premium-names', 'public-names'] },
+export async function fetchPublicPremiumNameDetails(): Promise<PublicPremiumNameDetail[]> {
+    const { premiumRows, detailRows } = await readCatalogRows();
+    return buildPublicPremiumNameDetails(premiumRows, detailRows);
+}
+
+// The same snapshot already includes the free catalog. Send only its count to
+// the comparison table so /premium-search doesn't request live activity stats.
+const getCachedCatalogCounts = unstable_cache(
+    async () => {
+        const { premiumRows, detailRows } = await readCatalogRows();
+        return {
+            premium: buildPublicPremiumNameDetails(premiumRows, detailRows).length,
+            free: detailRows.reduce((count, row) => row.publication_status === 'hidden' ? count : count + 1, 0),
+        };
+    },
+    ['premium-catalog-counts-v2'],
+    { revalidate: 3600, tags: ['premium-names', 'public-names'] },
 );
 
-export async function fetchPremiumPublishedCount(): Promise<number | null> {
-    try { return await getCachedPremiumPublishedCount(); }
-    catch { return null; }
+export async function fetchPublishedCatalogCounts() {
+    try { return await getCachedCatalogCounts(); }
+    catch { return { premium: null, free: 0 }; }
 }
 
 // The catalog has no updated_at column. Report its latest addition, never the request time.
@@ -239,4 +257,4 @@ export const fetchPremiumLatestAddedAt = unstable_cache(async (): Promise<string
     } catch {
         return null;
     }
-}, ['premium-catalog-latest-added-v1'], { revalidate: 600, tags: ['premium-names'] });
+}, ['premium-catalog-latest-added-v1'], { revalidate: 3600, tags: ['premium-names'] });

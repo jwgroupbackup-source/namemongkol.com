@@ -16,7 +16,10 @@ const { range } = vi.hoisted(() => ({
     })),
 }));
 vi.mock('server-only', () => ({}));
-vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
+vi.mock('next/cache', () => ({
+    unstable_cache: (fn: unknown, keys: string[]) => keys[0].startsWith('public-names-generation')
+        ? () => ({ id: 'generation' }) : fn,
+}));
 vi.mock('@supabase/supabase-js', () => ({
     createClient: () => ({
         from: () => ({ select: () => ({ order: () => ({ range }) }) }),

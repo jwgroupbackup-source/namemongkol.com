@@ -5,7 +5,7 @@ import { Suspense } from 'react';
 import ClientPage from './ClientPage';
 import { RelatedProduct } from '@/components/shop/RelatedProduct';
 import { Sparkles, Sun, Moon, Flame, MessageCircle, BookOpen, Heart, Shield, Crown, Star, Zap, Download, ChevronRight, HelpCircle } from 'lucide-react';
-import { siteUrl, ogImageUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import FinanceWallpaperGallery from './FinanceWallpaperGallery';
 import financeStyles from './finance-wallpapers.module.css';
 import { HORSE_WALLPAPERS } from '@/data/horseWallpapers';
@@ -20,7 +20,7 @@ const deferredSectionStyle = {
 const pageName = 'วอลเปเปอร์มงคลตามวันเกิดและราศี';
 const pageTitle = 'วอลเปเปอร์มงคลตามวันเกิดและราศี | NameMongkol';
 const pageDescription = 'รวมวอลเปเปอร์มงคลตามวันเกิด ราศี การเงิน 4289 และม้า 8 ตัว ดูตัวอย่างฟรี ภาพวันเกิดดาวน์โหลดฟรีหลังเข้าสู่ระบบ พร้อมราคาเครดิตของชุดพิเศษและคำแนะนำตั้งหน้าจอ';
-const socialImage = { url: ogImageUrl({ title: pageName, subtitle: 'เลือกวันเกิด ราศี หรือเป้าหมาย · ดูภาพและเงื่อนไขก่อนดาวน์โหลด', tag: 'Wallpapers' }), width: 1200, height: 630, alt: 'ภาพปกคอลเลกชันวอลเปเปอร์มงคลตามวันเกิดและราศี' };
+const socialImage = { url: staticOgUrl('wallpapers'), width: 1200, height: 630, alt: 'ภาพปกคอลเลกชันวอลเปเปอร์มงคลตามวันเกิดและราศี' };
 
 export const metadata: Metadata = {
     title: { absolute: pageTitle },

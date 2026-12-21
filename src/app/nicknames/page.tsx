@@ -3,7 +3,7 @@ import { Suspense } from 'react';
 import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { FavoriteListButton } from '@/components/names/NamingProvider';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import { DEFAULT_NICKNAME_FILTERS } from '@/lib/auspiciousNicknameShared';
 import { queryNicknames } from '@/lib/auspiciousNicknames';
 import { NICKNAME_COLLECTION_LINKS } from '@/lib/nicknameCollectionLinks';
@@ -14,11 +14,7 @@ export const revalidate = 600;
 const title = 'ชื่อเล่นมงคล พร้อมความหมายและวันเกิด';
 const description =
     'ค้นหาชื่อเล่นมงคลเกรด A และ B ฟรี พร้อมความหมาย เพศ ผลรวมและวันเกิดที่ใช้ได้ เลือกชื่อเล่นเกรด A+ เพิ่มด้วยเครดิต และเก็บชื่อที่ถูกใจไว้เลือกภายหลัง';
-const shareImage = `${siteUrl}/api/og?${new URLSearchParams({
-    variant: 'default',
-    title: 'ชื่อเล่นมงคล',
-    subtitle: 'เลือกจากความหมาย วันเกิด และเลขศาสตร์',
-})}`;
+const shareImage = staticOgUrl('nicknames');
 export const metadata: Metadata = {
     title,
     description,

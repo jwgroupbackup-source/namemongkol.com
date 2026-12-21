@@ -22,6 +22,29 @@ function sentEvents() {
     return vi.mocked(fetch).mock.calls.flatMap(([, options]) => JSON.parse(String(options?.body)).events);
 }
 
+it('skips crawler events before registering listeners, reading storage, or loading auth', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (compatible; meta-webindexer/1.1)' });
+    const { attachAutoCapture, trackEvent } = await import('./analytics');
+    attachAutoCapture();
+    await trackEvent('funnel.organic_landing');
+    await trackEvent('funnel.shop.home.20475868239.outbound');
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(document.addEventListener).not.toHaveBeenCalled();
+    expect(sessionStorage.setItem).not.toHaveBeenCalled();
+    expect(auth.onAuthStateChange).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+});
+
+it('preserves all Shopee placement clicks in mobile social browsers', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (iPhone) Mobile/15E148 [FBAN/FBIOS]' });
+    const { trackEvent } = await import('./analytics');
+    await trackEvent('funnel.shop.home.20475868239.outbound');
+    await trackEvent('funnel.shop.catalog.20475868239.outbound');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(sentEvents()).toHaveLength(2);
+});
+
 it('captures early product opens once, including middle clicks, before auth or idle work', async () => {
     const { attachAutoCapture } = await import('./analytics');
     attachAutoCapture();

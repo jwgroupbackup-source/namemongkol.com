@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabaseServer';
+import { isAutomatedAnalyticsAgent } from '@/lib/analyticsAgent';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,6 +79,9 @@ function normalizeEvent(input: AnalyticsEventInput): { event?: AnalyticsInsert; 
 }
 
 export async function POST(request: NextRequest) {
+    if (isAutomatedAnalyticsAgent(request.headers.get('user-agent'))) {
+        return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+    }
     try {
         const body = await request.json();
         const rawEvents = Array.isArray(body)

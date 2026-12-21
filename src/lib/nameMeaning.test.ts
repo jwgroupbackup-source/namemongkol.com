@@ -5,7 +5,7 @@ import type { PublicNameRecord } from './publicNames';
 
 const state = vi.hoisted(() => ({ records: [] as PublicNameRecord[], cachedOptions: [] as unknown[] }));
 vi.mock('server-only', () => ({}));
-vi.mock('@/lib/publicNames', () => ({ fetchAllPublicNames: vi.fn(async () => state.records) }));
+vi.mock('@/lib/publicNames', () => ({ fetchMeaningSeedNames: vi.fn(async () => state.records) }));
 vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown, _key: unknown, options: unknown) => { state.cachedOptions.push(options); return fn; } }));
 vi.mock('next/navigation', () => ({ notFound: () => { throw new Error('NEXT_NOT_FOUND'); }, redirect: (path: string) => { throw new Error(`NEXT_REDIRECT:${path}`); } }));
 import { buildMeaningCatalog, createNameMeaningModel, meaningDiscoverySeeds, meaningHubSchema, meaningPath, nameMeaningMetadata, nameMeaningSchema, normalizeMeaningName, serializeMeaningSchema } from './nameMeaning';
@@ -15,7 +15,7 @@ import MeaningHub, { generateMetadata as hubMetadata } from '@/app/meaning/page'
 import MeaningPage, { generateMetadata as detailMetadata } from '@/app/meaning/[name]/page';
 import { dynamicParams, generateStaticParams } from '@/app/meaning/featured/[name]/page';
 import { siteUrl } from './seo';
-import { fetchAllPublicNames } from './publicNames';
+import { fetchMeaningSeedNames } from './publicNames';
 
 const record = (name: string, extra: Partial<PublicNameRecord> = {}): PublicNameRecord => ({
     name, gender: 'neutral', meaning: 'ความหมายในฐานข้อมูล', meaningStatus: 'approved', numerology: 999, suitableDays: [], grade: 'C', ...extra,
@@ -23,7 +23,7 @@ const record = (name: string, extra: Partial<PublicNameRecord> = {}): PublicName
 
 beforeAll(() => vi.stubGlobal('React', React));
 afterAll(() => vi.unstubAllGlobals());
-beforeEach(() => { state.records = []; vi.mocked(fetchAllPublicNames).mockClear(); });
+beforeEach(() => { state.records = []; vi.mocked(fetchMeaningSeedNames).mockClear(); });
 
 describe('reviewed meaning pages', () => {
     it('publishes only approved meanings or existing editorial meanings, conservatively blocking rejected duplicates', () => {
@@ -78,12 +78,12 @@ describe('reviewed meaning pages', () => {
         expect(meaningDiscoverySeeds.length).toBeLessThan(70);
         state.records = [record('ธนกร', { meaning: 'ผู้สร้างทรัพย์' }), record('ชื่อใหม่'), record('ณิชา', { meaningStatus: 'pending' })];
         expect(await getMeaningDiscoveryNames()).toEqual([{ name: 'ธนกร', meaning: 'ผู้สร้างทรัพย์', path: meaningPath('ธนกร') }]);
-        expect(state.cachedOptions).toContainEqual({ revalidate: 600, tags: ['public-names'] });
+        expect(state.cachedOptions).toContainEqual({ revalidate: 3600, tags: ['public-names'] });
         expect((await getNameMeaningModel('ธนกร'))?.indexable).toBe(true);
-        vi.mocked(fetchAllPublicNames).mockClear();
+        vi.mocked(fetchMeaningSeedNames).mockClear();
         expect((await getNameMeaningModel('ชื่อใหม่'))?.entry).toBeNull();
         expect((await getNameMeaningModel('ชื่อใหม่'))?.indexable).toBe(false);
-        expect(fetchAllPublicNames).not.toHaveBeenCalled();
+        expect(fetchMeaningSeedNames).not.toHaveBeenCalled();
         for (const name of ['ณิชา', 'ไม่พบข้อมูล']) {
             const model = await getNameMeaningModel(name);
             expect(model?.entry).toBeNull();

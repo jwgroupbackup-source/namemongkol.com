@@ -8,7 +8,7 @@ import type { Article } from '@/data/articles';
 import { ArticleImage } from '@/components/ArticleImage';
 import { ArticleViewCounter, ArticleViewStatsProvider } from '@/components/ArticleViewStats';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import { isRedirectedArticleSlug } from '@/lib/articleRedirects';
 import { topicClusters } from './topicClusters';
 
@@ -51,7 +51,7 @@ const hubMetadata: Metadata = {
         type: 'website',
         images: [
             {
-                url: `${baseUrl}/api/og?variant=default&title=บทความชื่อมงคล&subtitle=รวมความรู้ศาสตร์การตั้งชื่อ%20เลขศาสตร์%20ทักษา%20อายตนะ&tag=Articles`,
+                url: staticOgUrl('articles'),
                 width: 1200,
                 height: 630,
                 alt: 'บทความชื่อมงคล – NameMongkol คลังความรู้การตั้งชื่อ เลขศาสตร์ ทักษาปกรณ์',
@@ -64,7 +64,7 @@ const hubMetadata: Metadata = {
         description: 'รวมบทความศาสตร์ตั้งชื่อมงคล วิธีตั้งชื่อลูก เลขศาสตร์ ทักษาปกรณ์ อายตนะ 6',
         images: [
             {
-                url: `${baseUrl}/api/og?variant=default&title=บทความชื่อมงคล`,
+                url: staticOgUrl('articles'),
                 alt: 'บทความชื่อมงคล – NameMongkol',
             },
         ],

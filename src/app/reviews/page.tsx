@@ -2,7 +2,7 @@ import { Metadata } from 'next';
 import ClientPage from './ClientPage';
 import { createClient } from '@/utils/supabaseServer';
 import { Review } from '@/types';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 const baseUrl = siteUrl.replace(/\/$/, '');
 
@@ -23,13 +23,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${baseUrl}/api/og?variant=default&title=รีวิวจากทางบ้าน&subtitle=ประสบการณ์จริงจากผู้ใช้%20NameMongkol&tag=Reviews`],
+        images: [staticOgUrl('reviews')],
     },
     twitter: {
         card: 'summary_large_image',
         title: 'รีวิวจากผู้ใช้งานจริง | NameMongkol',
         description: 'ประสบการณ์จริงจากผู้ใช้งาน NameMongkol',
-        images: [`${baseUrl}/api/og?variant=default&title=รีวิวจากทางบ้าน`],
+        images: [staticOgUrl('reviews')],
     },
     alternates: {
         canonical: `${baseUrl}/reviews`,

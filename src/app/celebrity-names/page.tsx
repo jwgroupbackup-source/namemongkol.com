@@ -6,13 +6,13 @@ import { getCelebrityCatalog } from '@/lib/celebrityCatalog';
 import { celebrityNamesUpdatedAt } from '@/data/celebrityNames';
 import { CelebrityNameSearch } from '@/components/celebrity-names/CelebrityNameSearch';
 import { CelebrityEditorialNotice } from '@/components/celebrity-names/CelebrityEditorialNotice';
-import { ogImageUrl, siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import styles from '@/components/celebrity-names/celebrity-names.module.css';
 
 const title = 'ถอดรหัสชื่อคนดัง: กรณีศึกษาวิธีคำนวณชื่อ | NameMongkol';
 const description = 'กรณีศึกษาอธิบายผลรวมและคู่เลขของชื่อ ด้วยเกณฑ์เลขศาสตร์ตามความเชื่อของ NameMongkol แยกบุคคลอ้างอิง ขอบเขตเกรดชื่อ แหล่งประวัติ และข้อมูลใบอนุญาตภาพ';
 const canonical = `${siteUrl}/celebrity-names`;
-const image = ogImageUrl({ variant: 'celebrity', title: 'ถอดรหัสชื่อคนดัง', subtitle: 'เข้าใจเกรด A+ เฉพาะชื่อ ผ่านวิธีคำนวณและแหล่งข้อมูลที่ตรวจสอบได้', tag: 'กรณีศึกษาเพื่อการเรียนรู้' });
+const image = staticOgUrl('celebrity-names');
 export const metadata: Metadata = {
     title: { absolute: title }, description, alternates: { canonical },
     openGraph: { title, description, url: canonical, type: 'website', locale: 'th_TH', images: [{ url: image, width: 1200, height: 630, alt: 'ถอดรหัสชื่อคนดัง เกรด A+ เฉพาะชื่อตามเกณฑ์ NameMongkol' }] },

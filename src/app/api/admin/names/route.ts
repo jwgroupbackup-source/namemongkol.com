@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
-import { revalidatePath, revalidateTag } from 'next/cache';
+import { expireNameVisibility } from '@/lib/publicNameInvalidation';
+import { revalidateNameTableArticles } from '@/lib/articleNameTableCache';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient } from '@/utils/supabaseServer';
 import { thaksaConfig, type DayKey } from '@/data/thaksa';
@@ -47,32 +48,48 @@ function getBangkokDateStamp(date = new Date()): string {
     return `${values.year}-${values.month}-${values.day}`;
 }
 
-function revalidatePublicNames() {
-    revalidateTag('public-names', 'max');
-    revalidateTag('public-stats', 'max');
-    revalidateTag('public-live-stats', 'max');
-    revalidatePath('/search');
-    revalidatePath('/names', 'layout');
+// Removed names need a durable visibility record. Otherwise a static list or
+// an article containing that name will publish it again on the next rebuild.
+const REMOVED_BY_IMPORT = 'catalog-replacement';
+const FILTER_BATCH_SIZE = 80; // URL-encoded Thai names and UUIDs must fit in the request URL.
+async function restoreImportedNames(supabase: Awaited<ReturnType<typeof createClient>>, names: string[]) {
+    let restored = 0;
+    for (let i = 0; i < names.length; i += FILTER_BATCH_SIZE) {
+        // Never undo an editor's explicit decision to hide a name.
+        const { data, error } = await supabase.from('auspicious_names')
+            .update({ publication_status: 'published', publication_reason: null, publication_reviewed_at: null })
+            .eq('publication_status', 'hidden').eq('publication_reason', REMOVED_BY_IMPORT)
+            .in('name', names.slice(i, i + FILTER_BATCH_SIZE)).select('name');
+        if (error) throw error;
+        restored += data?.length ?? 0;
+    }
+    return restored;
 }
 
-async function fetchAllAuspiciousNames() {
-    const supabase = await createClient();
-    const names: string[] = [];
+async function readCatalog(supabase: Awaited<ReturnType<typeof createClient>>, allowLegacyRead = false) {
+    const names: { id: string; name: string; publication_status: string; publication_reason: string | null }[] = [];
     let from = 0;
+    let legacy = false;
 
     while (true) {
-        const { data, error } = await supabase
-            .from('auspicious_names')
-            .select('name')
-            .order('name', { ascending: true })
-            .range(from, from + PAGE_SIZE - 1);
+        const table = supabase.from('auspicious_names');
+        const { data, error } = legacy
+            ? await table.select('id, name').order('name').range(from, from + PAGE_SIZE - 1)
+            : await table.select('id, name, publication_status, publication_reason').order('name').range(from, from + PAGE_SIZE - 1);
 
-        if (error) {
-            throw error;
+        if (allowLegacyRead && !legacy && from === 0 && error?.code === '42703' && /publication_status/.test(error.message)) {
+            legacy = true;
+            continue;
         }
-
-        const batch = data?.map((row: { name: string }) => row.name) ?? [];
-        names.push(...batch);
+        if (error) throw error;
+        const batch = data ?? [];
+        for (const row of batch) {
+            names.push({
+                id: row.id, name: row.name,
+                publication_status: 'publication_status' in row && row.publication_status === 'hidden' ? 'hidden' : 'published',
+                publication_reason: 'publication_reason' in row && typeof row.publication_reason === 'string' ? row.publication_reason : null,
+            });
+        }
 
         if (batch.length < PAGE_SIZE) {
             break;
@@ -347,7 +364,9 @@ export async function GET(req: Request) {
             });
         }
 
-        const names = await fetchAllAuspiciousNames();
+        const names = (await readCatalog(supabase, true))
+            .filter(row => row.publication_status !== 'hidden' || row.publication_reason !== REMOVED_BY_IMPORT)
+            .map(row => row.name);
 
         return NextResponse.json({
             success: true,
@@ -408,7 +427,6 @@ export async function POST(req: Request) {
                 };
             const { error } = await supabase.from('auspicious_names').update(update).eq('id', id);
             if (error) throw error;
-            revalidatePublicNames();
             return NextResponse.json({ success: true });
         }
 
@@ -436,7 +454,6 @@ export async function POST(req: Request) {
                 })
                 .eq('id', id);
             if (error) throw error;
-            revalidatePublicNames();
             return NextResponse.json({ success: true, issues });
         }
 
@@ -449,7 +466,7 @@ export async function POST(req: Request) {
             const evidence = body.publicationEvidence && typeof body.publicationEvidence === 'object'
                 ? body.publicationEvidence
                 : {};
-            if (!id || !publicationStatus || !reason) {
+            if (!id || !publicationStatus || !reason || reason === REMOVED_BY_IMPORT) {
                 return NextResponse.json({ success: false, error: 'Invalid publication payload' }, { status: 400 });
             }
 
@@ -473,7 +490,7 @@ export async function POST(req: Request) {
                 }
             }
 
-            const { error } = await supabase
+            const { data: changed, error } = await supabase
                 .from('auspicious_names')
                 .update({
                     publication_status: publicationStatus,
@@ -481,9 +498,12 @@ export async function POST(req: Request) {
                     publication_evidence: evidence,
                     publication_reviewed_at: new Date().toISOString(),
                 })
-                .eq('id', id);
+                .eq('id', id).select('name').single();
             if (error) throw error;
-            revalidatePublicNames();
+            if (publicationStatus === 'hidden') {
+                expireNameVisibility();
+                await revalidateNameTableArticles(supabase, [changed.name]);
+            }
             return NextResponse.json({ success: true });
         }
 
@@ -523,7 +543,6 @@ export async function POST(req: Request) {
                 };
             const { error } = await supabase.from('auspicious_names').update(update).eq('id', id);
             if (error) throw error;
-            revalidatePublicNames();
             return NextResponse.json({ success: true });
         }
 
@@ -578,21 +597,20 @@ export async function POST(req: Request) {
             });
         }
 
-        // ─── Replace mode: delete all then insert ───
+        // Insert first: a failed import must not empty the entire catalog.
         if (mode === 'replace') {
-            const { error: deleteError } = await supabase
-                .from('auspicious_names')
-                .delete()
-                .gte('created_at', '1900-01-01');
-
-            if (deleteError) {
-                console.error('Delete error:', deleteError);
-                throw deleteError;
-            }
-
-            console.log('[Admin Names] Replace mode: deleted all existing names');
-
-            const insertData = unique.map((name) => {
+            const previous = await readCatalog(supabase);
+            const incoming = new Set(unique);
+            const removed = previous.filter(row => row.publication_status === 'published' && !incoming.has(row.name));
+            const existing = new Map(previous.map(row => [row.name, row]));
+            const insertData = unique.filter(name => {
+                const old = existing.get(name);
+                if (!old) return true;
+                if (old.publication_status === 'hidden' && old.publication_reason !== REMOVED_BY_IMPORT) return false;
+                const record = recordsByName.get(name);
+                // Replacing the list with plain text must not erase editorial reviews.
+                return Boolean(record?.pronunciation || record?.meaning);
+            }).map((name) => {
                 const record = recordsByName.get(name);
                 return {
                     name,
@@ -611,7 +629,7 @@ export async function POST(req: Request) {
                 const chunk = insertData.slice(i, i + INSERT_BATCH_SIZE);
                 const { error: insertError } = await supabase
                     .from('auspicious_names')
-                    .insert(chunk);
+                    .upsert(chunk, { onConflict: 'name' });
 
                 if (insertError) {
                     console.error('Insert error:', insertError);
@@ -619,12 +637,37 @@ export async function POST(req: Request) {
                 }
             }
 
-            revalidatePublicNames();
+            const withdrawn: string[] = [];
+            const restored = await restoreImportedNames(supabase, previous
+                .filter(row => row.publication_reason === REMOVED_BY_IMPORT && incoming.has(row.name))
+                .map(row => row.name));
+            try {
+                for (let i = 0; i < removed.length; i += FILTER_BATCH_SIZE) {
+                    const chunk = removed.slice(i, i + FILTER_BATCH_SIZE);
+                    const { data, error } = await supabase.from('auspicious_names')
+                        .update({
+                            publication_status: 'hidden',
+                            publication_reason: REMOVED_BY_IMPORT,
+                            publication_reviewed_at: new Date().toISOString(),
+                        })
+                        .eq('publication_status', 'published')
+                        .in('id', chunk.map(row => row.id)).select('name');
+                    if (error) throw error;
+                    for (const row of data ?? []) withdrawn.push(row.name);
+                }
+            } finally {
+                if (withdrawn.length) {
+                    expireNameVisibility();
+                    await revalidateNameTableArticles(supabase, withdrawn);
+                }
+            }
 
+            const retained = unique.filter(name => existing.get(name)?.publication_status === 'published').length;
+            const inserted = unique.filter(name => !existing.has(name)).length + restored;
             return NextResponse.json({
                 success: true,
-                message: `Replace complete: inserted ${unique.length} names`,
-                stats: { received, uniqueInPayload: unique.length, inserted: unique.length, skippedDuplicate: 0, duplicatesInPayload, invalid }
+                message: `Replace complete: added ${inserted}, retained ${retained}, withdrawn ${withdrawn.length}`,
+                stats: { received, uniqueInPayload: unique.length, inserted, retained, withdrawn: withdrawn.length, skippedDuplicate: unique.length - inserted, duplicatesInPayload, invalid }
             });
         }
 
@@ -689,9 +732,12 @@ export async function POST(req: Request) {
             skippedDuplicate += chunk.length - insertedCount;
         }
 
+        if (skippedDuplicate || recordsWithDetails.length) {
+            const restored = await restoreImportedNames(supabase, unique);
+            inserted += restored;
+            skippedDuplicate = Math.max(0, skippedDuplicate - restored);
+        }
         console.log(`[Admin Names] Append done: inserted=${inserted} skipped=${skippedDuplicate}`);
-
-        if (inserted > 0 || recordsWithDetails.length > 0) revalidatePublicNames();
 
         return NextResponse.json({
             success: true,

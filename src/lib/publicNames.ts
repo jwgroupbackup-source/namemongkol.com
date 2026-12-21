@@ -14,11 +14,13 @@ import { buildPublicNameCatalog, selectPublicNameCandidates } from '@/lib/public
 import { mergePublicChoNames } from '@/lib/publicChoNameAdditions';
 import { selectSeededRandomItems } from '@/lib/randomizedNameSelection';
 import { prepareReviewedNames, editorialNameKeys } from '@/lib/reviewedNames';
+import { getWithdrawnNames, nameKey } from './nameVisibility';
 
 const PAGE_SIZE_DEFAULT = 30;
 const PAGE_SIZE_MAX = 50;
 const DATABASE_PAGE_SIZE = 1000;
 const FEATURED_NAME_COUNT = 10;
+const SNAPSHOT_LIFETIME_MS = 3_600_000;
 const DAY_KEYS = Object.keys(thaksaConfig) as DayKey[];
 
 type DatabaseNameRow = {
@@ -143,7 +145,11 @@ function normalizeReviewStatus(value: string | null | undefined): PublicNameRevi
         : undefined;
 }
 
-function createFallbackNames(): PublicNameRecord[] {
+async function createFallbackNames(): Promise<PublicNameRecord[]> {
+    // A database outage must never resurrect a withdrawn name from a fixture.
+    // Only retain fallback suggestions if visibility can still be established.
+    const hidden = await getWithdrawnNames().catch(() => null);
+    if (!hidden) return [];
     const girls = girlNamesCurated.map((item) => ({
         name: item.name,
         gender: 'female' as const,
@@ -161,7 +167,7 @@ function createFallbackNames(): PublicNameRecord[] {
         grade: analyzeName(item.name)?.grade ?? 'C',
     }));
 
-    return mergePublicChoNames([...girls, ...boys]).sort((a, b) => a.name.localeCompare(b.name, 'th'));
+    return mergePublicChoNames([...girls, ...boys], [...hidden]).sort((a, b) => a.name.localeCompare(b.name, 'th'));
 }
 
 function calculatePublicNameValues(name: string): Pick<PublicNameRecord, 'numerology' | 'suitableDays' | 'grade'> {
@@ -200,7 +206,7 @@ const fetchPublicNameRowsPage = unstable_cache(
             };
             // A known missing optional column is a reusable schema fact. Data,
             // network and permission failures must reject so Next does not cache
-            // an outage as a successful page result for the next ten minutes.
+            // an outage as a successful page result for the next hour.
             if (missingNameColumn(queryError, excluded)) return { rows: [], error: queryError };
             throw new PublicNamesPageReadError(queryError);
         }
@@ -217,7 +223,7 @@ const fetchPublicNameRowsPage = unstable_cache(
         };
     },
     ['public-auspicious-name-page-v21-green-sum-grades'],
-    { revalidate: 600, tags: ['public-names'] },
+    { revalidate: 3600, tags: ['public-names'] },
 );
 
 async function readRows(mode: NameQueryMode, withEnglish = true, excluded: string[] = []): Promise<{ rows: DatabaseNameRow[]; error: DatabaseQueryError | null }> {
@@ -263,7 +269,7 @@ async function loadPublicNamesWithSource(strictRead = false): Promise<LoadedPubl
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
 
-    if (!supabaseUrl || !supabaseKey) return { allNames: strictRead ? [] : createFallbackNames(), dataSource: 'fallback' };
+    if (!supabaseUrl || !supabaseKey) return { allNames: [], dataSource: 'fallback' };
 
     let result = await readRows('with-publication');
     if (result.error && /publication_status/i.test(result.error.message ?? '')) {
@@ -293,13 +299,33 @@ async function loadPublicNamesWithSource(strictRead = false): Promise<LoadedPubl
     if (result.error) {
         console.error('Public names database query failed:', result.error);
         if (strictRead) throw new Error('Cannot safely load reviewed public names. Please retry.');
-        return { allNames: createFallbackNames(), dataSource: 'fallback' };
+        return { allNames: await createFallbackNames(), dataSource: 'fallback' };
     }
 
     const rows = result.rows;
 
-    if (rows.length === 0) return { allNames: strictRead ? [] : createFallbackNames(), dataSource: 'fallback' };
+    if (rows.length === 0) return { allNames: [], dataSource: 'fallback' };
 
+    return { allNames: publishedRecords(rows), dataSource: 'database' };
+}
+
+// Article tables and the sitemap only link to a small fixed list of meanings.
+// Avoid reconstructing all 14K records inside their own cache refreshes.
+export async function fetchMeaningSeedNames(seeds: readonly string[]): Promise<PublicNameRecord[]> {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+    if (!url || !key || !seeds.length) return [];
+    const db = createClient(url, key, { auth: { persistSession: false } });
+    // These few rows can have different optional editorial columns depending
+    // on the installation. Project into public fields before caching anything,
+    // without probing each optional column or scanning the entire catalog.
+    const { data, error } = await db.from('auspicious_names').select('*').in('name', [...seeds]);
+    if (error || !data) throw new Error('Cannot load published name meanings');
+    const keys = new Set(seeds.map(nameKey));
+    return publishedRecords(data as unknown as DatabaseNameRow[]).filter(row => keys.has(nameKey(row.name)));
+}
+
+function publishedRecords(rows: DatabaseNameRow[]): PublicNameRecord[] {
     const records: PublicNameRecord[] = rows
         .filter((row) => row.publication_status !== 'hidden')
         .map((row) => {
@@ -350,19 +376,16 @@ async function loadPublicNamesWithSource(strictRead = false): Promise<LoadedPubl
             };
         })
         .filter((row) => row.name);
-    return {
-        allNames: mergePublicChoNames(records, rows.filter((row) => row.publication_status === 'hidden').map((row) => row.name)),
-        dataSource: 'database',
-    };
+    return mergePublicChoNames(records, rows.filter((row) => row.publication_status === 'hidden').map((row) => row.name));
 }
 
 // A small tagged generation lets a warm function reuse a public snapshot across
 // API requests without reading and deserializing every 1,000-row page. Editors
 // invalidate this alongside the pages. Never key memory by a visitor's query.
 const getPublicNamesGeneration = unstable_cache(
-    async () => ({ id: crypto.randomUUID(), createdAt: Date.now() }),
-    ['public-names-generation-v1'],
-    { revalidate: 600, tags: ['public-names'] },
+    async () => ({ id: crypto.randomUUID() }),
+    ['public-names-generation-v2'],
+    { revalidate: 3600, tags: ['public-names'] },
 );
 let publicSnapshot: { generation: string; expires: number; promise: Promise<LoadedPublicNames> } | undefined;
 
@@ -378,7 +401,7 @@ export const fetchPublicNamesWithSource = cache(async (strictRead: boolean) => {
     const promise = loadPublicNamesWithSource(false);
     publicSnapshot = {
         generation: generation.id,
-        expires: Math.min(now + 60_000, generation.createdAt + 600_000),
+        expires: now + SNAPSHOT_LIFETIME_MS,
         promise,
     };
     const discard = () => {
@@ -412,14 +435,15 @@ const fetchPublicNamesDataset = cache(async () => {
 });
 
 // Database rows remain in bounded Next cache entries. Share the prepared catalog in
-// memory for ten minutes so pagination does not recalculate the entire collection,
-// without exceeding the Next Data Cache per-entry size limit.
+// memory for up to an hour. Check the small generation token on every request,
+// including on already warm workers, before serving a prepared catalog.
 type ReviewedSnapshot = LoadedPublicNames & { discovery?: PublicNameRecord[] };
-let reviewedDataset: { expires: number; promise: Promise<ReviewedSnapshot> } | undefined;
+let reviewedDataset: { generation: string; expires: number; promise: Promise<ReviewedSnapshot> } | undefined;
 export const fetchReviewedNamesDataset = cache(async (discoveryOnly: boolean) => {
-    if (!reviewedDataset || reviewedDataset.expires <= Date.now()) {
+    const generation = await getPublicNamesGeneration();
+    if (!reviewedDataset || reviewedDataset.generation !== generation.id || reviewedDataset.expires <= Date.now()) {
         const promise = fetchPublicNamesWithSource(true).then(({ allNames, dataSource }) => ({ allNames: prepareReviewedNames(allNames), dataSource }));
-        reviewedDataset = { expires: Date.now() + 600_000, promise };
+        reviewedDataset = { generation: generation.id, expires: Date.now() + SNAPSHOT_LIFETIME_MS, promise };
         promise.then(
             ({ dataSource }) => { if (dataSource === 'fallback' && reviewedDataset?.promise === promise) reviewedDataset = undefined; },
             () => { if (reviewedDataset?.promise === promise) reviewedDataset = undefined; },

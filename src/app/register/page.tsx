@@ -2,7 +2,7 @@ import { Metadata } from 'next';
 import Script from 'next/script';
 import { Suspense } from 'react';
 import RegisterClientPage from './ClientPage';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 export const metadata: Metadata = {
     title: 'สมัครสมาชิก | NameMongkol - วิเคราะห์ชื่อมงคลฟรี',
@@ -16,13 +16,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${siteUrl}/api/og?variant=default&title=สมัครสมาชิก&subtitle=รับเครดิตฟรี%20ทันที&tag=Register`],
+        images: [staticOgUrl('register')],
     },
     twitter: {
         card: 'summary_large_image',
         title: 'สมัครสมาชิก | NameMongkol',
         description: 'สมัครสมาชิกฟรี! รับเครดิตต้อนรับทันที พร้อมใช้งานบริการวิเคราะห์ชื่อมงคลครบวงจร',
-        images: [`${siteUrl}/api/og?variant=default&title=สมัครสมาชิก&subtitle=รับเครดิตฟรี%20ทันที&tag=Register`],
+        images: [staticOgUrl('register')],
     },
     alternates: {
         canonical: `${siteUrl}/register`,

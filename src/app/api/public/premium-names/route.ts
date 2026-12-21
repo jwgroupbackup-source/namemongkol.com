@@ -1,18 +1,19 @@
 import { NextResponse } from 'next/server';
 import { fetchPublicPremiumNameDetails, fetchPremiumLatestAddedAt } from '@/lib/premiumNameDetails';
 
-const CACHE_SECONDS = 600;
+const CACHE_SECONDS = 3600;
 
 // This response is public and identical for every visitor. Cache the completed
 // response and allow the tagged database page caches to work on a cache miss.
-export const revalidate = 600;
+export const revalidate = 3600;
 
 export async function GET() {
     try {
         const [data, latestAddedAt] = await Promise.all([fetchPublicPremiumNameDetails(), fetchPremiumLatestAddedAt()]);
         return NextResponse.json({ success: true, data, total: data.length, latestAddedAt }, {
             headers: {
-                'Cache-Control': `public, s-maxage=${CACHE_SECONDS}, stale-while-revalidate=2592000`,
+                'Cache-Control': `public, max-age=0, s-maxage=${CACHE_SECONDS}, must-revalidate`,
+                'Vercel-Cache-Tag': 'public-names,premium-names',
             },
         });
     } catch (error) {

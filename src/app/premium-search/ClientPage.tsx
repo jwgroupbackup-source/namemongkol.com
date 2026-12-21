@@ -31,8 +31,9 @@ import PremiumAlphabetBar from './components/PremiumAlphabetBar';
 import PremiumSEOSection from './components/PremiumSEOSection';
 import { PremiumSearchIntro } from './components/PremiumSearchIntro';
 import { trackEvent } from '@/lib/analytics';
-import { fetchSharedLiveStats } from '@/components/heroLiveStats';
-import { usePremiumNameCatalog } from '@/hooks/usePremiumNameCatalog';
+import { getPremiumUnlockOffer, PREMIUM_BATCH_SIZE, usePremiumNameCatalog } from '@/hooks/usePremiumNameCatalog';
+
+const UNLOCK_PRICE = 15;
 
 interface ScoreDropdownProps {
     value: string;
@@ -86,7 +87,7 @@ function ScoreDropdown({ value, onChange, scores, disabled }: ScoreDropdownProps
                 <ChevronDown className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 sm:h-4 sm:w-4 ${open ? 'rotate-180 text-amber-200' : ''}`} />
             </button>
 
-            {open && (
+            {open && !disabled && (
                 <div className="absolute left-0 right-0 top-full z-50 mt-0 max-h-80 overflow-y-auto rounded-b-lg border border-t-0 border-slate-600 bg-slate-800 shadow-[0_20px_40px_rgba(15,23,42,0.35)] custom-scrollbar">
                     <button
                         type="button"
@@ -127,7 +128,7 @@ function ScoreDropdown({ value, onChange, scores, disabled }: ScoreDropdownProps
     );
 }
 
-export default function ClientPage() {
+export default function ClientPage({ freeNamesCount }: { freeNamesCount: number }) {
     useEffect(() => {
         void trackEvent('funnel.premium.open');
     }, []);
@@ -145,7 +146,6 @@ export default function ClientPage() {
     const [unlockedCounts, setUnlockedCounts] = useState<Record<string, number>>({});
     const [isLoading, setIsLoading] = useState(false);
     const [userCredits, setUserCredits] = useState<number | null>(null);
-    const [freeNamesCount, setFreeNamesCount] = useState(0);
 
     const dayOptions = useMemo(() => ([
         { value: 'All', label: t('pages.premiumSearch.filters.dayAll') },
@@ -159,7 +159,7 @@ export default function ClientPage() {
         { value: 'เสาร์', label: t('pages.premiumSearch.days.saturday') },
     ]), [t]);
 
-    const { names: allNames, publishedCount, latestAddedAt } = usePremiumNameCatalog();
+    const { names: allNames, publishedCount, latestAddedAt, loading: catalogLoading, retry } = usePremiumNameCatalog();
 
     const filteredNames = useMemo(() => {
         return filterPremiumNames(allNames, { selectedDay, selectedGender, targetScore, leadingCharType });
@@ -200,147 +200,157 @@ export default function ClientPage() {
         setLeadingCharType('Any');
     };
 
+    // Replacing this object also invalidates confirmations pending across logout or navigation.
+    const account = useRef<{ id: string } | null>(null);
     useEffect(() => {
-        const fetchCredits = async () => {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-                const total = await getEffectiveUserCredits(user.id);
-                if (total !== null) setUserCredits(total);
-            }
+        let refresh: number | undefined;
+        const handleForceCreditsUpdate = async () => {
+            const current = account.current;
+            if (!current) return;
+            const total = await getEffectiveUserCredits(current.id).catch(() => null);
+            if (current === account.current) setUserCredits(total);
         };
-        fetchCredits();
-        const handleForceCreditsUpdate = () => fetchCredits();
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_, session) => {
+            const id = session?.user.is_anonymous ? undefined : session?.user.id;
+            if (account.current?.id === id) return;
+            account.current = id ? { id } : null;
+            setUserCredits(null);
+            setUnlockedCounts({});
+            window.clearTimeout(refresh);
+            if (id) refresh = window.setTimeout(handleForceCreditsUpdate, 0);
+        });
         window.addEventListener('force_credits_update', handleForceCreditsUpdate);
-        return () => window.removeEventListener('force_credits_update', handleForceCreditsUpdate);
-    }, []);
-
-    useEffect(() => {
-        const fetchPublicStats = async () => {
-            try {
-                const { success, stats } = await fetchSharedLiveStats();
-                const totalNames = success ? stats.totalNames : undefined;
-                if (typeof totalNames === 'number') {
-                    setFreeNamesCount(totalNames);
-                }
-            } catch (err) {
-                console.error('Error fetching public stats for premium search:', err);
-            }
+        return () => {
+            account.current = null;
+            subscription.unsubscribe();
+            window.clearTimeout(refresh);
+            window.removeEventListener('force_credits_update', handleForceCreditsUpdate);
         };
-
-        fetchPublicStats();
     }, []);
 
     const unlockInProgress = useRef(false);
     const [unlockError, setUnlockError] = useState('');
-    const performUnlock = async (letter: string, amount: number) => {
-        if (unlockInProgress.current) return;
+    const performUnlock = async (letter: string) => {
+        if (unlockInProgress.current || catalogLoading || publishedCount === null || letter !== selectedLetter) return;
+        const offer = getPremiumUnlockOffer(groupedByLetter.get(letter) ?? [], unlockedCounts[letter] ?? 0);
+        if (!offer) return;
+        const amount = UNLOCK_PRICE;
+        const current = account.current;
         unlockInProgress.current = true;
         setIsLoading(true);
         setUnlockError('');
         try {
-        const Swal = (await import('sweetalert2')).default;
-        const { data: { user } } = await supabase.auth.getUser();
-        
-        if (!user) {
-            const result = await Swal.fire({
-                title: t('pages.premiumSearch.alerts.loginTitle'),
-                text: t('pages.premiumSearch.alerts.loginText'),
-                icon: 'info',
-                showCancelButton: true,
-                confirmButtonText: t('pages.premiumSearch.alerts.loginConfirm'),
-                cancelButtonText: t('pages.premiumSearch.alerts.loginCancel'),
-                confirmButtonColor: '#f59e0b',
-                background: '#0f172a',
-                color: '#fff',
-                customClass: { popup: 'border border-white/10 rounded-2xl' }
-            });
-            if (result.isConfirmed) router.push('/login');
-            return;
-        }
+            const Swal = (await import('sweetalert2')).default;
+            const { data: { user }, error } = await supabase.auth.getUser();
 
-        if (userCredits !== null && userCredits < amount) {
-            const result = await Swal.fire({
-                title: t('pages.premiumSearch.alerts.creditsTitle'),
-                text: t('pages.premiumSearch.alerts.creditsText'),
-                icon: 'warning',
-                showCancelButton: true,
-                confirmButtonText: t('pages.premiumSearch.alerts.creditsConfirm'),
-                cancelButtonText: t('pages.premiumSearch.alerts.creditsCancel'),
-                confirmButtonColor: '#10b981',
-                cancelButtonColor: '#64748b',
-                background: '#0f172a',
-                color: '#fff',
-                iconColor: '#f59e0b',
-                customClass: { popup: 'border border-white/10 rounded-2xl' }
-            });
-            if (result.isConfirmed) {
-                void trackEvent('funnel.premium.topup_open');
-                router.push('/topup');
-            }
-            return;
-        }
-
-        const confirmResult = await Swal.fire({
-            title: `ยืนยันการปลดล็อก?`,
-            text: `ใช้ ${amount} เครดิตเพื่อแสดง 20 รายชื่อ ในหมวดอักษร "${letter}"`,
-            icon: 'question',
-            showCancelButton: true,
-            confirmButtonText: 'ปลดล็อก',
-            cancelButtonText: 'ยกเลิก',
-            confirmButtonColor: '#059669',
-            cancelButtonColor: '#ef4444',
-            background: '#0f172a',
-            color: '#fff',
-            iconColor: '#34d399',
-            customClass: { popup: 'border border-white/10 rounded-2xl' }
-        });
-
-        if (!confirmResult.isConfirmed) return;
-
-        void trackEvent('funnel.premium.unlock_confirm', {
-            metadata: { amount },
-        });
-
-        setIsLoading(true);
-        try {
-            await deductCredits(amount);
-
-            setUserCredits(prev => (prev !== null ? prev - amount : null));
-            window.dispatchEvent(new Event('force_credits_update'));
-            await new Promise(resolve => setTimeout(resolve, 800));
-
-            setUnlockedCounts(prev => ({ ...prev, [letter]: (prev[letter] || 0) + 20 }));
-
-            const unlockedNames = groupedByLetter.get(letter)?.slice(0, (unlockedCounts[letter] || 0) + 20) || [];
-            try {
-                await savePremiumUnlockHistoryIfEligible({
-                    userId: user.id,
-                    selectedDay,
-                    targetScore,
-                    leadingCharType,
-                    selectedLetter: letter,
-                    unlockedNames,
+            if (!user || user.is_anonymous) {
+                const result = await Swal.fire({
+                    title: t('pages.premiumSearch.alerts.loginTitle'),
+                    text: t('pages.premiumSearch.alerts.loginText'),
+                    icon: 'info',
+                    showCancelButton: true,
+                    confirmButtonText: t('pages.premiumSearch.alerts.loginConfirm'),
+                    cancelButtonText: t('pages.premiumSearch.alerts.loginCancel'),
+                    confirmButtonColor: '#f59e0b',
+                    background: '#0f172a',
+                    color: '#fff',
+                    customClass: { popup: 'border border-white/10 rounded-2xl' }
                 });
-            } catch (historyError) {
-                console.warn('Premium unlock history could not be saved:', historyError);
-                setUnlockError('ปลดล็อกสำเร็จแล้ว แต่บันทึกประวัติไม่สำเร็จ รายชื่อเปิดให้ดูแล้ว ไม่ต้องปลดล็อกซ้ำ');
+                if (result.isConfirmed) router.push('/login');
+                return;
             }
-            void trackEvent('funnel.premium.unlock_success', {
+
+            if (error || current?.id !== user.id || account.current !== current) {
+                setUnlockError('ตรวจสอบบัญชีไม่สำเร็จ กรุณาเข้าสู่ระบบอีกครั้ง');
+                return;
+            }
+            const credits = await getEffectiveUserCredits(user.id);
+            if (credits === null || !Number.isFinite(credits) || account.current !== current) {
+                setUnlockError('ตรวจสอบยอดเครดิตไม่สำเร็จ ยังไม่ได้หักเครดิต กรุณาลองอีกครั้ง');
+                return;
+            }
+            setUserCredits(credits);
+            if (credits < amount) {
+                const result = await Swal.fire({
+                    title: t('pages.premiumSearch.alerts.creditsTitle'),
+                    text: t('pages.premiumSearch.alerts.creditsText'),
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: t('pages.premiumSearch.alerts.creditsConfirm'),
+                    cancelButtonText: t('pages.premiumSearch.alerts.creditsCancel'),
+                    confirmButtonColor: '#10b981',
+                    cancelButtonColor: '#64748b',
+                    background: '#0f172a',
+                    color: '#fff',
+                    iconColor: '#f59e0b',
+                    customClass: { popup: 'border border-white/10 rounded-2xl' }
+                });
+                if (result.isConfirmed) {
+                    void trackEvent('funnel.premium.topup_open');
+                    router.push('/topup');
+                }
+                return;
+            }
+
+            const confirmResult = await Swal.fire({
+                title: `ยืนยันการปลดล็อก?`,
+                text: `ใช้ ${amount} เครดิตเพื่อเปิดเพิ่ม ${offer.additionalCount} ชื่อ ในหมวด “${letter}” รวมแสดง ${offer.visibleCount} ชื่อ`,
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: `ยืนยันใช้ ${amount} เครดิต`,
+                cancelButtonText: 'ยกเลิก',
+                confirmButtonColor: '#059669',
+                cancelButtonColor: '#ef4444',
+                background: '#0f172a',
+                color: '#fff',
+                iconColor: '#34d399',
+                customClass: { popup: 'border border-white/10 rounded-2xl' }
+            });
+
+            if (!confirmResult.isConfirmed) return;
+            const verified = await supabase.auth.getUser();
+            if (verified.error || verified.data.user?.id !== current.id || verified.data.user.is_anonymous || account.current !== current) {
+                setUnlockError('บัญชีเปลี่ยนหรือเซสชันหมดอายุ ยังไม่ได้หักเครดิต กรุณาลองอีกครั้ง');
+                return;
+            }
+
+            void trackEvent('funnel.premium.unlock_confirm', {
                 metadata: { amount },
             });
-        } catch (err) {
-            console.error('Search Error:', err);
-            Swal.fire({
-                title: t('pages.premiumSearch.alerts.errorTitle'),
-                text: t('pages.premiumSearch.alerts.errorText'),
-                icon: 'error',
-                confirmButtonText: 'OK',
-                background: '#0f172a',
-                color: '#fff'
-            });
-        } finally {
-            setIsLoading(false);
-        }
+
+            try {
+                await deductCredits(amount);
+                if (account.current !== current) return;
+                setUnlockedCounts(prev => ({ ...prev, [letter]: offer.visibleCount }));
+                setUserCredits(credits - amount);
+                window.dispatchEvent(new Event('force_credits_update'));
+                try {
+                    await savePremiumUnlockHistoryIfEligible({
+                        userId: user.id,
+                        selectedDay,
+                        targetScore,
+                        leadingCharType,
+                        selectedLetter: letter,
+                        unlockedNames: offer.unlockedNames,
+                    });
+                } catch (historyError) {
+                    console.warn('Premium unlock history could not be saved:', historyError);
+                    setUnlockError('ปลดล็อกสำเร็จแล้ว แต่บันทึกประวัติไม่สำเร็จ รายชื่อเปิดให้ดูแล้ว ไม่ต้องปลดล็อกซ้ำ');
+                }
+                void trackEvent('funnel.premium.unlock_success', {
+                    metadata: { amount },
+                });
+            } catch (err) {
+                console.error('Search Error:', err);
+                await Swal.fire({
+                    title: t('pages.premiumSearch.alerts.errorTitle'),
+                    text: t('pages.premiumSearch.alerts.errorText'),
+                    icon: 'error',
+                    confirmButtonText: 'OK',
+                    background: '#0f172a',
+                    color: '#fff'
+                });
+            }
         } catch (error) {
             console.error('Unable to prepare premium unlock:', error);
             setUnlockError('ไม่สามารถเตรียมการปลดล็อกได้ กรุณาลองใหม่อีกครั้ง');
@@ -396,6 +406,7 @@ export default function ClientPage() {
                                     <div className="relative">
                                         <select
                                             id="premium-search-day"
+                                            disabled={isLoading}
                                             value={selectedDay}
                                             onChange={(e) => {
                                                 setSelectedDay(e.target.value);
@@ -421,6 +432,7 @@ export default function ClientPage() {
                                     <div className="relative">
                                         <select
                                             id="premium-search-gender"
+                                            disabled={isLoading}
                                             value={selectedGender}
                                             onChange={(e) => setSelectedGender(e.target.value)}
                                             className="min-h-11 w-full appearance-none rounded-lg border border-slate-600 bg-slate-800 pl-3 pr-8 py-2.5 text-sm font-medium text-slate-100 transition-colors focus:border-amber-300 focus:outline-none focus:ring-2 focus:ring-amber-300/20 sm:pl-4 sm:pr-9"
@@ -467,18 +479,30 @@ export default function ClientPage() {
                     </div>
                     </section>
 
-                    {availableLetters.length > 0 ? (
+                    {catalogLoading ? (
+                        <p role="status" className="py-8 text-center text-[#40506f]">กำลังโหลดรายชื่อพรีเมียม…</p>
+                    ) : publishedCount === null ? (
+                        <div role="alert" className="rounded-2xl border border-[#ddddf0] bg-white p-6 text-center text-[#1a1a3e]">
+                            <p>โหลดรายชื่อได้ไม่ครบ จึงยังไม่เปิดให้ปลดล็อกและไม่มีการหักเครดิต</p>
+                            <button type="button" onClick={retry} className="mt-4 min-h-11 rounded-lg bg-[#172033] px-5 font-bold text-white">
+                                ลองโหลดใหม่
+                            </button>
+                        </div>
+                    ) : availableLetters.length > 0 ? (
                         <div className="space-y-4 md:space-y-6 xl:grid xl:grid-cols-[15rem_minmax(0,1fr)] xl:items-start xl:gap-8 xl:space-y-0">
                             
-                            <PremiumAlphabetBar 
-                                availableLetters={availableLetters}
-                                selectedLetter={selectedLetter}
-                                setSelectedLetter={letter => {
-                                    setHasPickedLetter(true);
-                                    setSelectedLetter(letter);
-                                }}
-                                groupedByLetter={groupedByLetter}
-                            />
+                            <fieldset disabled={isLoading} className="contents">
+                                <PremiumAlphabetBar
+                                    availableLetters={availableLetters}
+                                    selectedLetter={selectedLetter}
+                                    setSelectedLetter={letter => {
+                                        if (unlockInProgress.current) return;
+                                        setHasPickedLetter(true);
+                                        setSelectedLetter(letter);
+                                    }}
+                                    groupedByLetter={groupedByLetter}
+                                />
+                            </fieldset>
 
                             <div className="relative">
                                 {selectedLetter ? (
@@ -495,10 +519,10 @@ export default function ClientPage() {
                                     const namesForLetter = groupedByLetter.get(selectedLetter) || [];
                                     const unlockedCount = unlockedCounts[selectedLetter] || 0;
                                     const isFullyUnlocked = unlockedCount > 0;
-                                    const displayCount = isFullyUnlocked ? unlockedCount : 20;
+                                    const displayCount = isFullyUnlocked ? unlockedCount : PREMIUM_BATCH_SIZE;
                                     const visibleNames = namesForLetter.slice(0, displayCount);
-                                    const hasMore = namesForLetter.length > displayCount;
-                                    const needsUnlock = !isFullyUnlocked && namesForLetter.length > PREMIUM_FREE_PREVIEW_COUNT;
+                                    const offer = getPremiumUnlockOffer(namesForLetter, unlockedCount);
+                                    const needsUnlock = !isFullyUnlocked && offer;
 
                                     return (
                                         <>
@@ -513,17 +537,16 @@ export default function ClientPage() {
                                                         <h3 className="mb-1 text-sm font-bold text-slate-50 md:mb-2 md:text-2xl md:font-black md:tracking-tight">
                                                             ปลดล็อกหมวดอักษร <span className="text-amber-200 md:text-4xl">&quot;{selectedLetter}&quot;</span>
                                                         </h3>
-                                                        <p className="mb-2 text-xs leading-5 text-slate-300 md:hidden">ชื่อคัดสรรเกรด A+ · สูงสุด 20 ชื่อต่อครั้ง</p>
-                                                        <p className="mx-auto mb-5 hidden max-w-lg text-sm leading-6 text-slate-300 md:block">
-                                                            คัดเฉพาะรายชื่อเกรด A+ เสริมมงคลทวีคูณสูงสุด 20 รายชื่อต่อครั้ง (รายชื่ออื่นจะถูกสุ่มเปิดเพื่อความสิริมงคล)
+                                                        <p className="mb-2 text-xs leading-5 text-slate-300 md:mb-5 md:text-sm md:leading-6">
+                                                            ดูฟรี {PREMIUM_FREE_PREVIEW_COUNT} ชื่อ · เปิดเพิ่ม {offer.additionalCount} ชื่อ รวม {offer.visibleCount} ชื่อ
                                                         </p>
                                                         <button
-                                                            onClick={() => performUnlock(selectedLetter, 15)}
+                                                            onClick={() => performUnlock(selectedLetter)}
                                                             disabled={isLoading}
                                                             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-amber-200 bg-amber-300 px-3 py-2 text-sm font-bold text-[#172033] transition-colors hover:bg-amber-200 disabled:opacity-70 md:rounded-xl md:px-5 md:py-3 md:font-black"
                                                         >
                                                             {isLoading ? <span className="animate-spin text-lg sm:text-xl">⏳</span> : <Lock className="w-4 h-4 sm:w-5 sm:h-5" />}
-                                                            ปลดล็อกรายชื่อมงคล (15 เครดิต)
+                                                            ปลดล็อกรายชื่อมงคล ({UNLOCK_PRICE} เครดิต)
                                                         </button>
                                                     </div>
                                                 </div>
@@ -536,7 +559,7 @@ export default function ClientPage() {
                                                         item={item}
                                                         day={resultDay}
                                                         isUnlocked={isFullyUnlocked || index < PREMIUM_FREE_PREVIEW_COUNT}
-                                                        onUnlock={() => { void performUnlock(selectedLetter, 15); }}
+                                                        onUnlock={() => { void performUnlock(selectedLetter); }}
                                                         isUnlocking={isLoading}
                                                         unlockGroup={selectedLetter}
                                                     />
@@ -544,18 +567,18 @@ export default function ClientPage() {
                                             </div>
 
                                             {needsUnlock ? <div className={cardStyles.unlockPanel}>
-                                                <div><h3>เปิดดูรายชื่อในชุดนี้</h3><p>หมวด “{selectedLetter}” · สูงสุด 20 รายชื่อ · 15 เครดิต</p><p className={cardStyles.unlockNote}>ตรวจสอบเครดิตและยืนยันก่อนปลดล็อก</p>{unlockError ? <p className={cardStyles.unlockError}>{unlockError}</p> : null}</div>
-                                                <button type="button" disabled={isLoading} onClick={() => { void performUnlock(selectedLetter, 15); }}><Lock size={16} aria-hidden="true" />{isLoading ? 'กำลังดำเนินการ…' : 'ปลดล็อก · 15 เครดิต'}</button>
+                                                <div><h3>เปิดดูรายชื่อในชุดนี้</h3><p>หมวด “{selectedLetter}” · เปิดเพิ่ม {offer.additionalCount} ชื่อ · {UNLOCK_PRICE} เครดิต</p><p className={cardStyles.unlockNote}>ตรวจสอบเครดิตและยืนยันก่อนปลดล็อก</p>{unlockError ? <p className={cardStyles.unlockError}>{unlockError}</p> : null}</div>
+                                                <button type="button" disabled={isLoading} onClick={() => { void performUnlock(selectedLetter); }}><Lock size={16} aria-hidden="true" />{isLoading ? 'กำลังดำเนินการ…' : `ปลดล็อก · ${UNLOCK_PRICE} เครดิต`}</button>
                                             </div> : null}
-                                            {isFullyUnlocked && hasMore && (
+                                            {isFullyUnlocked && offer && (
                                                 <div className="mt-8 border-t border-[#ddddf0] pt-6 text-center">
                                                     <button
-                                                        onClick={() => performUnlock(selectedLetter, 15)}
+                                                        onClick={() => performUnlock(selectedLetter)}
                                                         disabled={isLoading}
                                                         className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-[#172033] px-5 py-3 font-bold text-slate-100 transition-colors hover:border-amber-300 hover:text-amber-200 disabled:opacity-50"
                                                     >
                                                         {isLoading ? <span className="animate-spin">⏳</span> : <Lock size={18} className="text-emerald-700" />}
-                                                        ดูเพิ่มอีก 20 ชื่อ (15 เครดิต)
+                                                        ดูเพิ่มอีก {offer.additionalCount} ชื่อ ({UNLOCK_PRICE} เครดิต)
                                                     </button>
                                                     <p className="mt-4 text-xs text-[#5a5a82] font-medium">
                                                         แสดงแล้ว <span className="text-[#1a1a3e] font-bold">{visibleNames.length}</span> จากทั้งหมด <span className="text-amber-600 font-bold">{namesForLetter.length}</span> ชื่อ
@@ -563,7 +586,7 @@ export default function ClientPage() {
                                                 </div>
                                             )}
 
-                                            {isFullyUnlocked && !hasMore && (
+                                            {isFullyUnlocked && !offer && (
                                                 <div className="mt-8 border-t border-[#ddddf0] py-6 text-center">
                                                     <p className="flex items-center justify-center gap-2 text-sm font-medium text-[#5a5a82]">
                                                         <CheckCircle2 className="h-5 w-5 text-emerald-600" />

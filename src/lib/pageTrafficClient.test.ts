@@ -22,7 +22,21 @@ describe('page navigation tracking', () => {
         expect(events.map(event => event.path)).toEqual(['/search', '/nicknames', '/search']);
         expect(new Set(events.map(event => event.eventId)).size).toBe(3);
         expect(new Set(events.map(event => event.visitorId)).size).toBe(1);
-        expect(fetcher.mock.calls[0][1]).toMatchObject({ keepalive: true, credentials: 'omit' });
+        expect(fetcher.mock.calls[0][1]).toMatchObject({ keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    });
+    it('skips crawler views before creating IDs but counts real mobile and embedded browsers', async () => {
+        const fetcher = vi.fn().mockResolvedValue({ status: 204 });
+        vi.stubGlobal('fetch', fetcher);
+        const { recordBrowserPageView: record } = await import('./pageTrafficClient');
+        for (const userAgent of ['Mozilla/5.0 (compatible; meta-webindexer/1.1)', 'facebookexternalhit/1.1', 'OAI-SearchBot/1.2', 'Googlebot-Image/1.0']) {
+            vi.stubGlobal('navigator', { userAgent });
+            record('/name-check');
+        }
+        expect(fetcher).not.toHaveBeenCalled();
+        expect(store.size).toBe(0);
+        vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Linux; Android 13; CUBOT) Chrome/133.0 [FBAN/FB4A]' });
+        record('/name-check');
+        expect(fetcher).toHaveBeenCalledOnce();
     });
     it('skips admin, local/preview traffic, hidden pages and privacy opt-outs', async () => {
         const fetcher = vi.fn(); vi.stubGlobal('fetch', fetcher);

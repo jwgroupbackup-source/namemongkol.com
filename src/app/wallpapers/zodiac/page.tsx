@@ -3,7 +3,7 @@ import Link from 'next/link';
 import Script from 'next/script';
 import { Suspense } from 'react';
 import ClientPage from '../ClientPage';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 export const metadata: Metadata = {
     title: 'วอลเปเปอร์มงคลตามราศี เสริมดวงชะตา | NameMongkol',
@@ -16,12 +16,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
+        images: [staticOgUrl('wallpapers-zodiac')],
     },
     twitter: {
         card: 'summary_large_image',
         title: 'วอลเปเปอร์มงคลตามราศี | NameMongkol',
         description: 'รวมวอลเปเปอร์มงคลเสริมดวงครบทั้ง 12 ราศี',
-        images: [`${siteUrl}/api/og?variant=default&title=วอลเปเปอร์ตามราศี&subtitle=เสริมดวงครบ%2012%20ราศี&tag=Wallpapers`],
+        images: [staticOgUrl('wallpapers-zodiac')],
     },
     alternates: {
         canonical: `${siteUrl}/wallpapers/zodiac`,

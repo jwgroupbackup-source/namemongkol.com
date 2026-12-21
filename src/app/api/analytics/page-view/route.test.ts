@@ -33,6 +33,14 @@ describe('page view ingestion', () => {
     it('reports a database failure instead of acknowledging a lost event', async () => {
         mocks.upsert.mockResolvedValue({ error: { code: '42P01' } }); expect((await POST(request())).status).toBe(503);
     });
+    it('ignores a Meta crawler before parsing or persisting a page view', async () => {
+        const req = request(input, { 'user-agent': 'Mozilla/5.0 (compatible; meta-webindexer/1.1)' });
+        const reader = vi.spyOn(req.body!, 'getReader');
+        expect((await POST(req)).status).toBe(204);
+        expect(reader).not.toHaveBeenCalled();
+        expect(mocks.rate).not.toHaveBeenCalled();
+        expect(mocks.upsert).not.toHaveBeenCalled();
+    });
     it('returns bounded rate-limit rejection before reading the body or writing to the database', async () => {
         mocks.rate.mockReturnValue({ allowed: false, retryAfter: 10 });
         const req = request();

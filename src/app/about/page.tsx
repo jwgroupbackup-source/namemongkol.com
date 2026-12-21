@@ -1,6 +1,6 @@
 import AboutSection from '@/components/AboutSection';
 import { Metadata } from 'next';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import { namingBrandDescription, namingScienceNames, premiumCurationDescription, namingContentUpdatedAt } from '@/data/namingApproach';
 import { NamingApproachSummary } from '@/components/NamingApproachSummary';
 
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
         type: 'website',
         images: [
             {
-                url: `${siteUrl}/api/og?variant=about`,
+                url: staticOgUrl('about'),
                 width: 1200,
                 height: 630,
                 alt: 'เกี่ยวกับ NameMongkol แพลตฟอร์มวิเคราะห์ชื่อมงคล',
@@ -51,7 +51,7 @@ export const metadata: Metadata = {
         card: 'summary_large_image',
         title: 'เกี่ยวกับ NameMongkol | วิเคราะห์ชื่อ เบอร์ ลายมือ และพลังมงคล',
         description: namingBrandDescription,
-        images: [`${siteUrl}/api/og?variant=about`],
+        images: [staticOgUrl('about')],
     },
 };
 

@@ -18,11 +18,10 @@ const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&am
 export type ArticleNameGroup = { id: string; label: string; count: number };
 type MeaningLink = { name: string; path: string; meaning?: string; pronunciation?: string | null };
 
-/** Optional enrichment must not prevent the repository-owned article from rendering. */
-export async function prepareNameArticleTables(html: string, slug: string, loadMeanings: () => Promise<readonly MeaningLink[]>) {
-    if (!(NAME_TABLE_ARTICLES as readonly string[]).includes(slug)) return enhanceNameArticleTables(html, slug);
-    const meanings = await loadMeanings().catch(() => []);
-    return enhanceNameArticleTables(html, slug, meanings);
+/** Only enrichment is optional. Never treat a failed withdrawal check as an empty list. */
+export async function loadArticleNameMeanings(slug: string, loadMeanings: () => Promise<readonly MeaningLink[]>) {
+    if (!(NAME_TABLE_ARTICLES as readonly string[]).includes(slug)) return [];
+    return loadMeanings().catch(() => []);
 }
 
 /** Enhance only the allowlisted, repository-owned tables. */

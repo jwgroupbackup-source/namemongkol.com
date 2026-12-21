@@ -1,15 +1,15 @@
 import 'server-only';
 import { cache } from 'react';
 import { unstable_cache } from 'next/cache';
-import { fetchAllPublicNames } from './publicNames';
+import { fetchMeaningSeedNames } from './publicNames';
 import { buildMeaningCatalog, createNameMeaningModel, meaningDiscoverySeeds, normalizeMeaningName } from './nameMeaning';
 
 // Only the bounded editorial seed list is stored here. The public-name adapter
 // already caches/tag-invalidates database pages; no second full-catalog calculation.
 export const getMeaningDiscoveryEntries = unstable_cache(
-    async () => buildMeaningCatalog(await fetchAllPublicNames(true)),
+    async () => buildMeaningCatalog(await fetchMeaningSeedNames(meaningDiscoverySeeds)),
     ['meaning-discovery-v1'],
-    { revalidate: 600, tags: ['public-names'] },
+    { revalidate: 3600, tags: ['public-names'] },
 );
 
 export async function getMeaningDiscoveryNames() {

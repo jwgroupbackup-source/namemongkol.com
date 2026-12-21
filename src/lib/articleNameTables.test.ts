@@ -1,18 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import { articles } from '@/data/articles';
-import { articleAbsoluteTitle, enhanceNameArticleTables, prepareNameArticleTables, textFromCell } from './articleNameTables';
+import { articleAbsoluteTitle, enhanceNameArticleTables, loadArticleNameMeanings, textFromCell } from './articleNameTables';
 
 describe('progressive article name search', () => {
     it('keeps all article rows available when optional meaning data fails and skips that lookup for other articles', async () => {
         const article = articles.find(article => article.slug === 'monday-girl-names-2569-no-sara')!;
         const unavailable = vi.fn(async () => { throw new Error('catalog unavailable'); });
-        const result = await prepareNameArticleTables(article.content, article.slug, unavailable);
+        const result = enhanceNameArticleTables(article.content, article.slug, await loadArticleNameMeanings(article.slug, unavailable));
         expect(result.total).toBe(400);
         expect(result.html).toContain('data-name-search=');
         expect(result.html).toContain('รอตรวจคำอ่าน');
         expect(result.html).not.toContain('href="/meaning/');
         unavailable.mockClear();
-        expect((await prepareNameArticleTables('<p>other</p>', 'other', unavailable)).html).toBe('<p>other</p>');
+        expect(await loadArticleNameMeanings('other', unavailable)).toEqual([]);
         expect(unavailable).not.toHaveBeenCalled();
     });
     it('preserves every original Monday row in HTML and reports the actual distinct names', () => {
@@ -71,7 +71,8 @@ describe('progressive article name search', () => {
     });
     it('keeps Sunday pronunciations searchable without a catalog', async () => {
         const article = articles.find(article => article.slug === 'sunday-boy-names-2569-avoid-kalakini')!;
-        const result = await prepareNameArticleTables(article.content, article.slug, async () => { throw new Error('offline'); });
+        const links = await loadArticleNameMeanings(article.slug, async () => { throw new Error('offline'); });
+        const result = enhanceNameArticleTables(article.content, article.slug, links);
         expect(result.html).toContain('ทะ-นะ-เดด');
         expect(result.html).not.toContain('รอตรวจคำอ่าน');
         expect(result.html.match(/data-name-search=/g)).toHaveLength(180);

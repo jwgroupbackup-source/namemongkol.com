@@ -30,10 +30,10 @@ import {
 import { THAI_NAME_INITIALS, type ThaiNameInitial } from '@/data/thaiInitials';
 import {
     getImmediateLetterResult,
-    mergeUniqueNames,
     prioritizeUnseenNames,
     type LetterPreviewResult,
 } from './letterPreviews';
+import { assertCompleteSearchPage, canUnlockSearch, unlockSearchNames } from './searchUnlock';
 
 
 const getDayBadgeProps = (d: string) => {
@@ -253,7 +253,6 @@ export function NameRow({ name, englishName, englishNameStatus, englishNameSourc
 }
 
 const UNLOCK_COST = 10;
-const UNLOCK_AMOUNT = 20;
 function createReshuffleSeed() {
     if (typeof globalThis.crypto?.getRandomValues === 'function') {
         const values = new Uint32Array(1);
@@ -265,13 +264,9 @@ function createReshuffleSeed() {
 }
 
 type PublicStats = {
-    totalAnalyses: number;
     weeklyAnalyses: number;
-    totalUsers: number;
     avgRating: number;
     reviewCount: number;
-    totalNames: number;
-    totalPremiumNames: number;
 };
 
 type SearchName = {
@@ -372,6 +367,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
     // Freemium State
     const [visibleCount, setVisibleCount] = useState(10);
     const [isUnlocking, setIsUnlocking] = useState(false);
+    const unlockInProgress = useRef(false);
     const [names, setNames] = useState<SearchName[]>(() =>
         reorderFirstPageWithFeatured(initialResult.data, initialResult.featuredData ?? []),
     );
@@ -401,7 +397,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
         return pendingPages.run(cacheKey, async () => {
             const requestUrl = createPublicNamesRequestUrl(filters, page, options.featuredSeed);
             const response = await fetch(requestUrl, {
-                cache: 'force-cache',
+                cache: 'default',
                 signal: options.signal,
             });
             const payload = await response.json();
@@ -409,7 +405,10 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                 throw new Error('ไม่สามารถโหลดรายชื่อจากฐานข้อมูลได้');
             }
             const result = payload as SearchNamesResult;
-            if (result.dataSource === 'database') resultCache.set(cacheKey, result);
+            if (result.dataSource === 'database') {
+                assertCompleteSearchPage(result, page);
+                resultCache.set(cacheKey, result);
+            }
             return result;
         }, options.signal);
     }, [pendingPages, resultCache]);
@@ -521,7 +520,10 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
         applyFilters(filters);
     }, [applyFilters]);
 
-    useEffect(() => () => activeFilterRequest.current?.abort(), []);
+    useEffect(() => () => {
+        latestFilterRequestId.current += 1;
+        activeFilterRequest.current?.abort();
+    }, []);
 
     useEffect(() => {
         if (!filtersReady) return;
@@ -606,42 +608,22 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
         applyFilters({ day: selectedDay, gender, initial: selectedLetter });
     };
 
+    const searchStatus = { filtersReady, isLoadingNames, namesError, dataSource };
+    const unlockDisabled = isUnlocking || !canUnlockSearch(searchStatus);
+
     const handleUnlock = async () => {
-        if (isUnlocking) return;
+        if (unlockDisabled || unlockInProgress.current || visibleCount >= total) return;
+        const filterRequestId = latestFilterRequestId.current;
+        const isCurrent = () => filterRequestId === latestFilterRequestId.current;
+        unlockInProgress.current = true;
         setIsUnlocking(true);
 
         try {
-            const unlockCount = Math.min(UNLOCK_AMOUNT, Math.max(0, total - visibleCount));
-            if (unlockCount === 0) return;
-
-            let availableNames = names;
-            let nextLoadedPage = loadedPage;
-            const requiredCount = visibleCount + unlockCount;
-
-            while (availableNames.length < requiredCount && nextLoadedPage < totalPages) {
-                const nextResult = await requestNamesPage({
-                    day: selectedDay,
-                    gender: selectedGender,
-                    initial: selectedLetter,
-                }, nextLoadedPage + 1);
-                if (nextResult.data.length === 0) break;
-                availableNames = mergeUniqueNames(availableNames, nextResult.data);
-                nextLoadedPage = nextResult.page;
-            }
-
-            if (availableNames.length < requiredCount) {
-                throw new Error('โหลดรายชื่อชุดถัดไปไม่ครบ กรุณาลองใหม่อีกครั้ง');
-            }
-
-            if (availableNames !== names) {
-                setNames(availableNames);
-                setLoadedPage(nextLoadedPage);
-            }
-
             // 1. Check Login Status
-            const { data: { user } } = await supabase.auth.getUser();
+            const { data: { user }, error: authError } = await supabase.auth.getUser();
+            if (!isCurrent()) return;
 
-            if (!user) {
+            if (authError || !user) {
                 const result = await Swal.fire({
                     title: 'กรุณาเข้าสู่ระบบ',
                     text: 'เพื่อทำการปลดล็อกรายชื่อและบันทึกประวัติ',
@@ -693,6 +675,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
 
             // Always refresh credits to avoid stale values
             const latestProfile = await fetchLatestCredits();
+            if (!isCurrent()) return;
 
             if (latestProfile === null) {
                 await Swal.fire({
@@ -726,23 +709,31 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                 return;
             }
 
-            const result = await Swal.fire({
-                title: `ปลดล็อก ${UNLOCK_COST} เครดิต`,
-                text: `โหลดเพิ่มอีก ${unlockCount} รายชื่อ`,
-                icon: 'question',
-                showCancelButton: true,
-                confirmButtonText: 'ยืนยัน',
-                cancelButtonText: 'ยกเลิก',
-                background: '#1e293b',
-                color: '#fff',
-                confirmButtonColor: '#059669',
-                cancelButtonColor: '#ef4444',
-                customClass: { popup: 'rounded-2xl', confirmButton: 'rounded-xl', cancelButton: 'rounded-xl' }
+            const unlock = await unlockSearchNames({
+                ...searchStatus,
+                names, visibleCount, loadedPage, total, totalPages, isCurrent,
+                requestPage: page => requestNamesPage({
+                    day: selectedDay,
+                    gender: selectedGender,
+                    initial: selectedLetter,
+                }, page),
+                confirm: async count => (await Swal.fire({
+                    title: `ปลดล็อก ${UNLOCK_COST} เครดิต`,
+                    text: `โหลดเพิ่มอีก ${count} รายชื่อ`,
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonText: 'ยืนยัน',
+                    cancelButtonText: 'ยกเลิก',
+                    background: '#1e293b',
+                    color: '#fff',
+                    confirmButtonColor: '#059669',
+                    cancelButtonColor: '#ef4444',
+                    customClass: { popup: 'rounded-2xl', confirmButton: 'rounded-xl', cancelButton: 'rounded-xl' }
+                })).isConfirmed,
+                deduct: () => supabase.rpc('deduct_credits', { amount: UNLOCK_COST }),
             });
-
-            if (!result.isConfirmed) return;
-
-            const { error } = await supabase.rpc('deduct_credits', { amount: UNLOCK_COST });
+            if (!unlock) return;
+            const { error, names: availableNames, unlockCount } = unlock;
             if (error) {
                 console.error('deduct_credits error:', error);
                 await Swal.fire({
@@ -757,7 +748,11 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
             }
 
             const unlockedNames = availableNames.slice(visibleCount, visibleCount + unlockCount);
-            setVisibleCount((previous) => Math.min(previous + unlockCount, total));
+            if (isCurrent()) {
+                setNames(availableNames);
+                setLoadedPage(unlock.loadedPage);
+                setVisibleCount(visibleCount + unlockCount);
+            }
             window.dispatchEvent(new Event('force_credits_update'));
 
             if ((latestProfile.tier === 'pro' || latestProfile.tier === 'vvip') && unlockedNames.length > 0) {
@@ -788,6 +783,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                 }
             }
 
+            if (!isCurrent()) return;
             await Swal.fire({
                 title: 'โหลดรายชื่อสำเร็จ!',
                 text: `เพิ่มรายชื่ออีก ${unlockCount} ชื่อเรียบร้อยแล้ว`,
@@ -802,9 +798,8 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
             // Refresh credits from server to stay in sync
             await fetchLatestCredits();
         } catch (err) {
+            if (!isCurrent()) return;
             console.error('unlock error:', err);
-            // -expect-error Temporary type mismatch with external/runtime data.
-            const Swal = (await import('sweetalert2')).default;
             await Swal.fire({
                 title: 'เกิดข้อผิดพลาด',
                 text: 'ไม่สามารถดำเนินการได้ กรุณาลองใหม่',
@@ -814,6 +809,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                 customClass: { popup: 'rounded-2xl' }
             });
         } finally {
+            unlockInProgress.current = false;
             setIsUnlocking(false);
         }
     };
@@ -874,7 +870,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                                 </div>
 
                 {/* Search & Filter Section */}
-                <div className="max-w-4xl mx-auto mb-8 md:mb-12 space-y-4">
+                <fieldset disabled={isUnlocking} className="min-w-0 max-w-4xl mx-auto mb-8 md:mb-12 space-y-4 disabled:opacity-60">
 
 
                     {/* Filters */}
@@ -980,7 +976,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                             ))}
                         </div>
                     </div>
-                </div>
+                </fieldset>
 
                 {/* Grade Legend + CTA Banner */}
                 <div className="mb-6 space-y-3">
@@ -1141,8 +1137,8 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                                                 <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-t from-[#eeebf8] via-[#f3f3f9]/92 to-transparent">
                                                     <button
                                                         onClick={handleUnlock}
-                                                        disabled={isUnlocking}
-                                                        className={`group relative flex items-center gap-2 rounded-xl px-5 py-3 shadow-[0_8px_18px_rgba(201,147,58,0.18)] transition-all duration-200 md:gap-3 md:px-7 ${isUnlocking
+                                                        disabled={unlockDisabled}
+                                                        className={`group relative flex items-center gap-2 rounded-xl px-5 py-3 shadow-[0_8px_18px_rgba(201,147,58,0.18)] transition-all duration-200 md:gap-3 md:px-7 ${unlockDisabled
                                                             ? 'cursor-not-allowed bg-[#e8c87e]/70 text-slate-600'
                                                             : 'bg-gradient-to-r from-[#e8c87e] to-[#c9933a] text-slate-950 hover:-translate-y-0.5 hover:from-[#f0d997] hover:to-[#d4a54e] active:translate-y-0'
                                                             }`}
