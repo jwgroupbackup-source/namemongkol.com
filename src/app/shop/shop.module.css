@@ -15,6 +15,39 @@
 .header { position: relative; padding: 9px 0 14px; }
 .header h1 { font-size: clamp(2rem, 5.2cqi, 3.1rem); font-weight: 800; line-height: 1.35; }
 .header p { font-size: clamp(1rem, 2.5cqi, 1.15rem); line-height: 1.7; margin-top: 4px; color: var(--body); }
+.jump {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    font-weight: 650;
+    color: var(--gold);
+}
+.jump:hover { text-decoration: underline; text-underline-offset: 4px; }
+.filteredGuide { margin: -8px 0 14px; --accent: var(--gold); }
+.guides { scroll-margin-top: 94px; margin-top: clamp(40px, 6cqi, 76px); }
+.guides h2 { font-size: clamp(1.45rem, 3.2cqi, 2rem); line-height: 1.45; font-weight: 750; }
+.guides ul {
+    margin-top: 18px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    column-gap: 4cqi;
+}
+.guides a {
+    display: grid;
+    grid-template-columns: clamp(64px, 10cqi, 84px) 1fr auto;
+    align-items: center;
+    gap: clamp(10px, 2cqi, 20px);
+    padding: 16px 0;
+    height: 100%;
+    border-top: 1px solid var(--line);
+    font-weight: 650;
+    font-size: clamp(1rem, 2cqi, 1.13rem);
+    line-height: 1.6;
+    text-wrap: pretty;
+}
+.guides img { width: 100%; height: auto; border-radius: 12px; }
+.guides a:hover, .guides svg { color: var(--gold); }
 .stars { position: absolute; width: min(31%, 245px); right: 1%; top: 45%; transform: translateY(-50%); color: oklch(69% .118 76); pointer-events: none; }
 .tools {
     display: flex;

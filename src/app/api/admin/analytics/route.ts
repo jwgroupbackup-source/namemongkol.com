@@ -3,7 +3,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
-import { readShopClicks } from '@/lib/shopClicks';
+import { readShopClicks, shopClickWindow } from '@/lib/shopClicks';
 import { buildWallpaperFunnel, buildWallpaperTrend, readAllWallpaperEvents, WALLPAPER_FUNNEL_KEYS } from '@/lib/wallpaperFunnel';
 
 export const dynamic = 'force-dynamic';
@@ -157,14 +157,16 @@ export async function GET(request: NextRequest) {
             }
 
             case 'shop-clicks': {
-                const end = new Date().toISOString();
+                const period = shopClickWindow(days);
+                const start = new Date(period.previousStart).toISOString();
+                const end = new Date(period.end).toISOString();
                 const data = await readShopClicks((from, to) => supabase
                     .from('user_action_events')
-                    .select('button_key', from === 0 ? { count: 'exact' } : {})
+                    .select('button_key, session_id, created_at', from === 0 ? { count: 'exact' } : {})
                     .eq('event_name', 'click')
                     .like('button_key', 'funnel.shop.%.outbound')
-                    .gte('created_at', dateFrom).lt('created_at', end)
-                    .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to));
+                    .gte('created_at', start).lt('created_at', end)
+                    .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to), period);
                 return NextResponse.json({ success: true, data }, { headers: { 'Cache-Control': 'private, no-store' } });
             }
 

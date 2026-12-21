@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { shopProducts } from '@/data/shopProducts';
 import { ProductLink, ShopNotice } from './ProductLink';
+import { GuideLink } from './GuideLink';
 import styles from './products.module.css';
 
 // One curated, page-specific suggestion. No member or analysis data goes into the URL.
@@ -24,6 +25,7 @@ export function RelatedProduct({ topic }: { topic: keyof typeof picks }) {
                 </Link>
             </div>
             <ProductLink product={product} placement="related" />
+            <GuideLink category={product.category} />
             <ShopNotice />
         </aside>
     );

@@ -14,6 +14,7 @@ import robots, {
 } from './robots';
 import sitemap, { dedupeSitemapEntries } from './sitemap';
 import { siteUrl } from '@/lib/seo';
+import { shopGuides } from '@/data/shopGuides';
 import { getPublishedNicknameCollections, nicknameCollectionMetadata } from '@/lib/nicknameCollections';
 import { ARTICLE_REDIRECTS, isRedirectedArticleSlug } from '@/lib/articleRedirects';
 
@@ -25,6 +26,11 @@ describe('SEO discovery surfaces', () => {
         vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', '');
         try {
             const entries = await sitemap();
+            for (const { slug, comparisons } of shopGuides) {
+                const guide = entries.filter(entry => entry.url === `${siteUrl}/shop/${slug}`);
+                expect(guide).toHaveLength(1);
+                expect(guide[0].images).toEqual(comparisons.map(({ product }) => `${siteUrl}/shop/${product.id}.webp`));
+            }
             expect(entries.filter(entry => entry.url === `${siteUrl}/meaning`)).toHaveLength(1);
             expect(entries.filter(entry => entry.url === `${siteUrl}/meaning/${encodeURIComponent('ธนกร')}`)).toHaveLength(1);
             expect(entries.some(entry => entry.url === `${siteUrl}/meaning/${encodeURIComponent('ยังไม่ยืนยัน')}`)).toBe(false);

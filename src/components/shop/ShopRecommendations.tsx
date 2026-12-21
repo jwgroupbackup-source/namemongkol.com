@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { ArrowRight } from 'lucide-react';
 import { getShopRecommendations, type RecommendationContext } from '@/lib/shopRecommendations';
 import { ProductLink, ShopNotice } from './ProductLink';
+import { GuideLink } from './GuideLink';
 import styles from './products.module.css';
 
 export function ShopRecommendations(context: RecommendationContext) {
@@ -24,6 +25,7 @@ export function ShopRecommendations(context: RecommendationContext) {
                     </li>
                 ))}
             </ul>
+            <GuideLink category={products[0].category} />
             <ShopNotice />
         </aside>
     );

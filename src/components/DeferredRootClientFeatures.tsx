@@ -4,16 +4,13 @@ import React from 'react';
 import dynamic from 'next/dynamic';
 import { Analytics } from '@vercel/analytics/next';
 import type { User } from '@supabase/supabase-js';
+import { AnalyticsProvider } from './AnalyticsProvider';
 
 const MemberActivityTracker = dynamic(
     () => import('@/components/MemberActivityTracker').then(mod => mod.MemberActivityTracker),
     { ssr: false },
 );
 
-const AnalyticsProvider = dynamic(
-    () => import('@/components/AnalyticsProvider').then((mod) => mod.AnalyticsProvider),
-    { ssr: false },
-);
 const CookieConsentWrapper = dynamic(() => import('@/components/CookieConsentWrapper'), {
     ssr: false,
 });
@@ -88,17 +85,19 @@ export function DeferredRootClientFeatures({ isProduction }: DeferredRootClientF
         };
     }, [canLoad]);
 
-    if (!canLoad) return null;
-
     return (
         <>
-            <ScrollToTop />
-            <CookieConsentWrapper />
-            <FloatingContactFAB />
-            {isProduction ? <Analytics /> : null}
-            <AnalyticsProvider />
-            <MemberActivityTracker user={user} />
-            <WelcomeCreditModal user={user} />
+            <AnalyticsProvider trackLanding={canLoad} />
+            {canLoad && (
+                <>
+                    <ScrollToTop />
+                    <CookieConsentWrapper />
+                    <FloatingContactFAB />
+                    {isProduction ? <Analytics /> : null}
+                    <MemberActivityTracker user={user} />
+                    <WelcomeCreditModal user={user} />
+                </>
+            )}
         </>
     );
 }
