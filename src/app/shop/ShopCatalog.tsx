@@ -5,6 +5,7 @@ import { ArrowDownUp, ChevronDown, LayoutGrid } from 'lucide-react';
 import { shopCategories, shopProducts, type ShopCategory } from '@/data/shopProducts';
 import { selectProducts, type ShopOrder } from '@/lib/shopCatalog';
 import { ProductLink } from '@/components/shop/ProductLink';
+import { GuideLink } from '@/components/shop/GuideLink';
 import styles from './shop.module.css';
 
 export default function ShopCatalog() {
@@ -39,6 +40,7 @@ export default function ShopCatalog() {
                     <button type="button" onClick={() => { setOrder('curated'); setCategory('all'); }}>ล้างตัวกรอง</button>
                 )}
             </div>
+            {category !== 'all' && <div className={styles.filteredGuide}><GuideLink category={category} /></div>}
             <ul className={styles.list} aria-label="รายการสินค้า">
                 {products.map((product, index) => (
                     <li key={product.id}><ProductLink placement="catalog" product={product} eager={index < 2} /></li>

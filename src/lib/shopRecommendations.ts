@@ -25,7 +25,7 @@ const luckyWallet = '49308252282';
 
 // Match the colours on the actual covers. The small-bead cover explicitly says Sunday.
 const variants = {
-    sunday: ['วันอาทิตย์', 'แดงสลับน้ำตาลทอง', smallBeads, 'หรือเลือกกำไลเม็ดเล็กขนาด 4 มม.'],
+    sunday: ['วันอาทิตย์', 'แดงสลับน้ำตาลทอง', smallBeads, 'หรือเลือกกำไลเม็ดเล็กขนาด 3–4 มม.'],
     monday: ['วันจันทร์', 'เหลืองน้ำผึ้งสลับขาว', longWallet, 'เข้ากับกระเป๋าสีเหลือง'],
     tuesday: ['วันอังคาร', 'ชมพูอ่อน', pastelWallet, 'เข้ากับกระเป๋าสีชมพูพาสเทล'],
     wednesday: ['วันพุธกลางวัน', 'เขียวอ่อนสลับเขียวเข้ม', longWallet, 'เข้ากับกระเป๋าสีเขียวมิ้นต์'],

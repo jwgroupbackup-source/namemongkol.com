@@ -5,6 +5,8 @@ import { siteUrl } from '@/lib/seo';
 import { isRedirectedArticleSlug } from '@/lib/articleRedirects';
 import { getPublishedNicknameCollections } from '@/lib/nicknameCollections';
 import { getMeaningDiscoveryNames } from '@/lib/nameMeaningCatalog';
+import { shopGuides } from '@/data/shopGuides';
+import { productCover } from '@/lib/shopCatalog';
 
 export const revalidate = 86400;
 
@@ -105,6 +107,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
     return dedupeSitemapEntries([
         ...staticUrls,
+        ...shopGuides.map(({ slug, comparisons }) => ({
+            url: `${baseUrl}/shop/${slug}`,
+            images: comparisons.map(({ product }) => `${baseUrl}${productCover(product)}`),
+        })),
         ...getPublishedNicknameCollections().map(collection => ({ url: `${baseUrl}${collection.path}` })),
         ...meaningUrls,
         ...wallpaperCategoryUrls,

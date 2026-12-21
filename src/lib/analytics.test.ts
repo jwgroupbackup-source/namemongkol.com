@@ -22,6 +22,42 @@ function sentEvents() {
     return vi.mocked(fetch).mock.calls.flatMap(([, options]) => JSON.parse(String(options?.body)).events);
 }
 
+it('captures early product opens once, including middle clicks, before auth or idle work', async () => {
+    const { attachAutoCapture } = await import('./analytics');
+    attachAutoCapture();
+    attachAutoCapture();
+    const calls = vi.mocked(document.addEventListener).mock.calls;
+    const click = calls.find(([type]) => type === 'click')?.[1] as EventListener;
+    const auxclick = calls.find(([type]) => type === 'auxclick')?.[1] as EventListener;
+    expect(calls).toHaveLength(2);
+    expect(auxclick).toBe(click);
+    expect(auth.onAuthStateChange).not.toHaveBeenCalled();
+
+    const product = 'funnel.shop.guide_birthday.28324900526.outbound';
+    const second = 'funnel.shop.home.20475868239.outbound';
+    const dispatch = (type: string, button: number, track: string, link = true) => {
+        const card = { dataset: { track, trackMeta: '{"name":"private"}' }, matches: () => link };
+        click({ type, button, target: { closest: () => card } } as unknown as MouseEvent);
+    };
+    dispatch('auxclick', 2, second);
+    dispatch('click', 2, second);
+    dispatch('auxclick', 1, 'funnel.shop.home.open');
+    dispatch('auxclick', 1, 'login.form.submit');
+    dispatch('auxclick', 1, second, false);
+    expect(listeners.has('pagehide')).toBe(false);
+
+    dispatch('auxclick', 1, product);
+    dispatch('click', 0, product);
+    dispatch('click', 0, second);
+    listeners.get('pagehide')!();
+    expect(sentEvents()).toEqual([product, second].map(button_key => expect.objectContaining({
+        button_key, referrer: '', metadata: {},
+    })));
+    expect(navigator.sendBeacon).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 it('keeps placement and product clicks distinct without collecting search or analysis inputs', async () => {
     const { trackEvent } = await import('./analytics');
     window.location.pathname = '/name-check';
@@ -81,6 +117,7 @@ it('retains events with blocked storage and refreshes the cached identity after 
     vi.stubGlobal('sessionStorage', { getItem: () => { throw new Error('Blocked'); }, setItem: () => { throw new Error('Blocked'); } });
     const { trackEvent } = await import('./analytics');
     await trackEvent('wallpapers.page.view');
+    await vi.dynamicImportSettled();
     const update = auth.onAuthStateChange.mock.calls[0][0];
     update('SIGNED_IN', { user: { id: 'member-id' } });
     await trackEvent('wallpapers.download.auth_return', { metadata: { download_attempt_id: 'one' } });

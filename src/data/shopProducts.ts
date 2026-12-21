@@ -78,7 +78,7 @@ export const shopProducts: readonly ShopProduct[] = [
     },
     {
         id: '20475868239', category: 'birthday',
-        title: 'กำไลหินตามวันเกิด', detail: 'เม็ดเล็ก 4 มม.',
+        title: 'กำไลหินตามวันเกิด', detail: 'เม็ดเล็ก 3–4 มม.',
         price: 184, affiliate: 'https://s.shopee.co.th/6L6teW6nuW',
     },
     {

@@ -9,8 +9,6 @@
  *   <button data-track="login.social.google">Login with Google</button>
  */
 
-import { supabase } from '@/utils/supabase';
-
 const CLICK_SAMPLE_RATE = 0.15;
 const DEDUPE_WINDOW_MS = 2000;
 const BATCH_FLUSH_MS = 10_000;
@@ -130,9 +128,12 @@ function scheduleFlush(delay = BATCH_FLUSH_MS): void {
 function ensureLifecycleFlush(): void {
     if (typeof window === 'undefined' || _lifecycleListenersAttached) return;
     _lifecycleListenersAttached = true;
-    supabase.auth.onAuthStateChange((_event, session) => {
-        _cachedUserId = session?.user?.id ?? null;
-    });
+    // Registering delegated clicks at hydration must not load the auth client.
+    void import('@/utils/supabase').then(({ supabase }) => {
+        supabase.auth.onAuthStateChange((_event, session) => {
+            _cachedUserId = session?.user?.id ?? null;
+        });
+    }).catch(() => { /* Anonymous events still use the tab's session ID. */ });
 
     window.addEventListener('pagehide', flushEventsBestEffort);
     document.addEventListener('visibilitychange', () => {
@@ -222,20 +223,26 @@ export function attachAutoCapture(): void {
     if (typeof window === 'undefined' || _listenerAttached) return;
     _listenerAttached = true;
 
-    document.addEventListener('click', (e) => {
-        const target = (e.target as HTMLElement)?.closest?.('[data-track]');
-        if (!target) return;
-
-        const buttonKey = (target as HTMLElement).dataset.track;
+    function handleClick(e: MouseEvent) {
+        const middle = e.type === 'auxclick';
+        if (e.button !== (middle ? 1 : 0)) return;
+        const target = (e.target as Element | null)?.closest?.<HTMLElement>('[data-track]');
+        const buttonKey = target?.dataset.track;
         if (!buttonKey) return;
+        // Middle-click opens a product in another tab. Context menus and other
+        // auxiliary actions are not purchase intent.
+        if (middle && (!target.matches('a[href]') || !/^funnel\.shop\.[a-z_]+\.\d+\.outbound$/.test(buttonKey))) return;
 
         // Optional: extra metadata from data-track-meta (JSON string)
         let metadata: Record<string, unknown> = {};
-        const metaStr = (target as HTMLElement).dataset.trackMeta;
+        const metaStr = target.dataset.trackMeta;
         if (metaStr) {
             try { metadata = JSON.parse(metaStr); } catch { /* ignore */ }
         }
 
-        trackEvent(buttonKey, { metadata });
-    }, { capture: true, passive: true });
+        void trackEvent(buttonKey, { metadata });
+    }
+
+    document.addEventListener('click', handleClick, { capture: true, passive: true });
+    document.addEventListener('auxclick', handleClick, { capture: true, passive: true });
 }

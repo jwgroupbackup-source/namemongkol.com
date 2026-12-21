@@ -9,15 +9,16 @@ const prices = new Intl.NumberFormat('th-TH');
 
 export function ProductLink({ product, placement, eager = false }: {
     product: ShopProduct;
-    placement: 'home' | 'catalog' | 'related' | RecommendationPlacement;
+    placement: 'home' | 'catalog' | 'related' | 'guide' | RecommendationPlacement;
     eager?: boolean;
 }) {
+    const source = placement === 'guide' ? `guide_${product.category}` : placement;
     return (
         <a
             href={product.affiliate}
             target="_blank"
             rel="sponsored nofollow noopener noreferrer"
-            data-track={`funnel.shop.${placement}.${product.id}.outbound`}
+            data-track={`funnel.shop.${source}.${product.id}.outbound`}
             className={styles.product}
             data-placement={placement}
         >

@@ -1,15 +1,24 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { ChevronRight } from 'lucide-react';
+import Image from 'next/image';
+import { ArrowDown, ArrowUpRight, BookOpen, ChevronRight } from 'lucide-react';
 import { ShopNotice } from '@/components/shop/ProductLink';
+import { shopGuides as guides } from '@/data/shopGuides';
+import { productCover } from '@/lib/shopCatalog';
 import { canonicalUrl } from '@/lib/seo';
 import ShopCatalog from './ShopCatalog';
 import styles from './shop.module.css';
 
+const title = 'สินค้าสายมู กำไลหิน แหวนเลขมงคล และของแต่งบ้าน';
+const description = 'เทียบสินค้าสายมูจาก Shopee พร้อมคู่มือเลือกกำไลตามวันเกิด แหวนเลข 4289 สีกระเป๋าสตางค์ ซิม AIS และของแต่งบ้านตามงบและวิธีใช้งาน';
+const url = canonicalUrl('/shop');
+const images = [canonicalUrl(productCover(guides[0].comparisons[0].product))];
+
 export const metadata: Metadata = {
-    title: 'สินค้าสายมู กำไลหิน แหวนเลขมงคล และของแต่งบ้าน',
-    description: 'เลือกสินค้าสายมูที่ NameMongkol คัดจาก Shopee ดูกำไลหินตามวันเกิด แหวนเลข 4289 กระเป๋าสตางค์ และของแต่งบ้านตามหมวดและราคา',
-    alternates: { canonical: canonicalUrl('/shop') },
+    title, description,
+    alternates: { canonical: url },
+    openGraph: { title, description, url, images, type: 'website', locale: 'th_TH', siteName: 'NameMongkol' },
+    twitter: { card: 'summary', title, description, images },
 };
 
 export default function ShopPage() {
@@ -24,6 +33,11 @@ export default function ShopPage() {
                 <header className={styles.header}>
                     <h1>สินค้าสายมู</h1>
                     <p>เลือกของที่ชอบตามวันเกิด สี หรือตัวเลข</p>
+                    <a href="#guides" className={styles.jump}>
+                        <BookOpen size={18} aria-hidden="true" />
+                        อ่านคู่มือเลือกซื้อทั้ง {guides.length} หมวด
+                        <ArrowDown size={16} aria-hidden="true" />
+                    </a>
                     <svg className={styles.stars} viewBox="0 0 250 106" fill="none" aria-hidden="true">
                         <g stroke="currentColor" strokeWidth=".9">
                             <ellipse cx="128" cy="57" rx="104" ry="21" transform="rotate(-17 128 57)" />
@@ -40,6 +54,25 @@ export default function ShopPage() {
                 </header>
                 <ShopNotice />
                 <ShopCatalog />
+                <nav id="guides" className={styles.guides} aria-labelledby="guides-title">
+                    <h2 id="guides-title">คู่มือเลือกซื้อสินค้าสายมู</h2>
+                    <ul>
+                        {guides.map(({ slug, title, comparisons }) => {
+                            const { product } = comparisons[0];
+                            return (
+                                <li key={slug}>
+                                    <Link href={`/shop/${slug}`} prefetch={false}
+                                        data-track={`funnel.shop.guide_${product.category}.open`}>
+                                        <Image src={productCover(product)} width={84} height={84}
+                                            alt={`${product.title} ${product.detail}`} unoptimized />
+                                        {title}
+                                        <ArrowUpRight size={19} aria-hidden="true" />
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </nav>
             </div>
         </main>
     );
