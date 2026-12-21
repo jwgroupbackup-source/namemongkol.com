@@ -3,7 +3,7 @@ import { BirthdayDayLandingPage, BIRTHDAY_DAY_KEYS, getBirthdayPageCopy, isBirth
 import { siteUrl } from '@/lib/seo';
 
 export const dynamicParams = false;
-export const revalidate = 600;
+export const revalidate = 3600;
 
 export function generateStaticParams() {
     return BIRTHDAY_DAY_KEYS.map((day) => ({ day }));

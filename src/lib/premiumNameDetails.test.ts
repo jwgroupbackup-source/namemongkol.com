@@ -68,7 +68,7 @@ describe('public premium name details', () => {
         expect(source).toContain("tags: ['premium-names']");
         expect(source).toContain("['public-premium-name-detail-page-v3-editorial-corrections']");
         expect(source).toContain("tags: ['premium-names', 'public-names']");
-        expect(source).toContain('revalidate: 600');
+        expect(source).toContain('revalidate: 3600');
         expect(source).toContain('.range(from, from + DATABASE_PAGE_SIZE - 1)');
     });
 });

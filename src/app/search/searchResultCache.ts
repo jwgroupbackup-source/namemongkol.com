@@ -4,7 +4,7 @@ export type SearchFilterState = {
     initial: string;
 };
 
-const SEARCH_DATA_VERSION = 'server-randomized-v7-green-sum-grades';
+export const SEARCH_DATA_VERSION = 'server-randomized-v8-hourly';
 
 export function createSearchResultCacheKey(
     filters: SearchFilterState,

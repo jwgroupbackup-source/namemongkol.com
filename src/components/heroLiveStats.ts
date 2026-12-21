@@ -1,6 +1,7 @@
 import type { PublicAggregateStats } from '@/lib/publicStats';
 
 export const STATS_POLL_MS = 10 * 60 * 1000;
+export const ONLINE_STATS_POLL_MS = 5 * 60 * 1000;
 export const STATS_IDLE_DELAY_MS = 2_500;
 // Public aggregates can use the CDN cache. no-store sends cache-bypassing
 // request headers, even though these responses contain no member data.
@@ -38,3 +39,12 @@ export const formatRealtimeCount = (value?: number) => {
 
     return value.toLocaleString('th-TH');
 };
+
+export function formatOnlineActivity(onlineNow: number, ts: string): string {
+    const snapshot = new Date(ts);
+    if (!Number.isFinite(snapshot.getTime()) || onlineNow <= 0) return '';
+    const time = snapshot.toLocaleTimeString('th-TH', {
+        timeZone: 'Asia/Bangkok', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+    return `${onlineNow.toLocaleString('th-TH')} เซสชันใน 5 นาที • อัปเดต ${time} น.`;
+}

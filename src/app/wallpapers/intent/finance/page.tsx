@@ -6,13 +6,13 @@ import { RelatedProduct } from '@/components/shop/RelatedProduct';
 import PaidWallpaperCollection from '../../PaidWallpaperCollection';
 import { FINANCE_COLLECTION_COPY, FINANCE_FAQS, FINANCE_WALLPAPERS, FINANCE_WALLPAPER_PATH } from '@/data/financeWallpapers';
 import { paidWallpaperPath } from '@/data/paidWallpapers';
-import { ogImageUrl, siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import styles from '../../finance-wallpapers.module.css';
 
 const canonical = `${siteUrl}${FINANCE_WALLPAPER_PATH}`;
 const title = 'วอลเปเปอร์เสริมดวงการเงิน 4289 | NameMongkol';
 const description = 'เลือกวอลเปเปอร์เสริมดวงการเงิน 4289 คอลเลกชันมรกตและทอง 4 ภาพ: ต้นไม้ทอง ปลาคาร์ป ฝูงม้า และเรือสำเภา ดูตัวอย่างฟรี ดาวน์โหลด PNG เต็มขนาด 15 เครดิตต่อภาพ';
-const socialImage = ogImageUrl({ title: 'วอลเปเปอร์เสริมดวงการเงิน', subtitle: 'คอลเลกชันมรกตและทอง 4289 · 4 ภาพ · ดาวน์โหลด 15 เครดิต', tag: 'Wallpapers' });
+const socialImage = staticOgUrl('wallpapers-finance');
 
 export const metadata: Metadata = {
     title: { absolute: title }, description,

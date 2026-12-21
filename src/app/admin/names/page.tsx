@@ -118,7 +118,7 @@ export default function AdminNamesPage() {
         if (saveMode === 'replace') {
             const confirm = await Swal.fire({
                 title: '⚠️ ยืนยันเขียนทับ?',
-                html: `<p class="text-red-300">โหมด <strong>Replace</strong> จะ<strong>ลบรายชื่อเดิมทั้งหมด</strong>แล้วแทนที่ด้วยรายชื่อใหม่ ${preview.unique.toLocaleString()} ชื่อ</p><p class="text-slate-400 mt-2">การกระทำนี้ย้อนกลับไม่ได้!</p>`,
+                html: `<p class="text-red-300">โหมด <strong>Replace</strong> จะเขียนทับข้อมูลด้วยรายชื่อใหม่ ${preview.unique.toLocaleString()} ชื่อ และซ่อนชื่อที่ไม่ได้อยู่ในชุดนี้</p><p class="text-slate-400 mt-2">ชื่อที่แอดมินสั่งซ่อนเองจะยังถูกซ่อนอยู่ โปรดตรวจสอบก่อนบันทึก</p>`,
                 icon: 'warning',
                 showCancelButton: true,
                 confirmButtonText: 'ยืนยัน เขียนทับทั้งหมด',
@@ -507,7 +507,7 @@ export default function AdminNamesPage() {
                             <span>
                                 {saveMode === 'append'
                                     ? 'ระบบจะเพิ่มเฉพาะชื่อใหม่ที่ยังไม่มีในฐานข้อมูล'
-                                    : '⚠️ โหมด Replace จะลบรายชื่อเดิมทั้งหมดแล้วแทนที่!'
+                                    : '⚠️ โหมด Replace จะเขียนทับข้อมูลและซ่อนชื่อที่ไม่อยู่ในชุดใหม่'
                                 }
                             </span>
                         </div>
@@ -546,7 +546,7 @@ export default function AdminNamesPage() {
                         <ul className="list-inside list-disc space-y-1 text-sm text-slate-400">
                             <li><strong>Append (เพิ่มต่อ)</strong>: วางเฉพาะชื่อใหม่ ระบบจะข้ามชื่อที่มีอยู่แล้วอัตโนมัติ</li>
                             <li>รูปแบบพร้อมคำอ่าน: <strong>ชื่อ | คำอ่าน | ความหมาย | เพศ</strong> หรือใช้รูปแบบเดิม <strong>ชื่อ | ความหมาย | เพศ</strong></li>
-                            <li><strong>Replace (เขียนทับ)</strong>: แทนที่รายชื่อทั้งหมดในฐานข้อมูล — ใช้ด้วยความระวัง!</li>
+                            <li><strong>Replace (เขียนทับ)</strong> ซ่อนชื่อที่ไม่อยู่ในชุดใหม่จนกว่าจะนำเข้าชื่อนั้นอีกครั้ง</li>
                             <li>ใช้เครื่องหมาย <strong>จุลภาค (,)</strong> หรือ <strong>การขึ้นบรรทัดใหม่</strong> เพื่อแยกแต่ละชื่อออกจากกัน</li>
                             <li>ระบบจะ trim ช่องว่าง และลบชื่อซ้ำใน payload ให้โดยอัตโนมัติ</li>
                         </ul>

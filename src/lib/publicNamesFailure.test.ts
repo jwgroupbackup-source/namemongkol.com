@@ -15,7 +15,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 test('strict reviewed reads never reintroduce static names after a database failure', async () => {
     await expect(fetchAllPublicNames(true)).rejects.toThrow('Cannot safely load reviewed public names');
-    expect((await fetchAllPublicNames()).length).toBeGreaterThan(0); // Existing callers retain their fallback.
+    expect(await fetchAllPublicNames()).toEqual([]); // An unverified fallback could republish a withdrawn name.
 });
 
 test('strict reads with no configured source return no published records', async () => {

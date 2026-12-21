@@ -3,7 +3,7 @@ import Script from 'next/script';
 import { Suspense } from 'react';
 import ClientPage from './ClientPage';
 import { createClient } from '@/utils/supabaseServer';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 export const metadata: Metadata = {
     title: {
@@ -18,13 +18,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${siteUrl}/api/og?variant=default&title=${encodeURIComponent('เติมเครดิต')}&subtitle=${encodeURIComponent('ใช้งานบริการพรีเมียม')}&tag=Top-up`],
+        images: [staticOgUrl('topup')],
     },
     twitter: {
         card: 'summary_large_image',
         title: 'เติมเครดิต | NameMongkol',
         description: 'เติมเครดิตเพื่อใช้งานบริการพรีเมียมของ NameMongkol',
-        images: [`${siteUrl}/api/og?variant=default&title=${encodeURIComponent('เติมเครดิต')}`],
+        images: [staticOgUrl('topup')],
     },
     alternates: {
         canonical: `${siteUrl}/topup`,

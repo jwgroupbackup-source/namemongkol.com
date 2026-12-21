@@ -34,7 +34,7 @@ describe('search SSR and birthday landing pages', () => {
         expect(dataSource).toContain('selectPublicNameCandidates');
         expect(dataSource).toContain('selectSeededRandomItems');
         expect(routeSource).toContain('...result');
-        expect(staticInitialRoute).toContain('revalidate = 600');
+        expect(staticInitialRoute).toContain('revalidate = 3600');
         expect(staticInitialRoute).toContain('generateStaticParams');
         expect(dataSource).toContain("tags: ['public-names']");
     });
@@ -45,7 +45,7 @@ describe('search SSR and birthday landing pages', () => {
         expect(dataSource).toContain('const DATABASE_PAGE_SIZE = 1000;');
         expect(dataSource).toContain('const fetchPublicNameRowsPage = unstable_cache(');
         expect(dataSource).toContain("['public-auspicious-name-page-v21-green-sum-grades']");
-        expect(dataSource).toContain("{ revalidate: 600, tags: ['public-names'] }");
+        expect(dataSource).toContain("{ revalidate: 3600, tags: ['public-names'] }");
         expect(dataSource).toContain('export const fetchAllPublicNames = cache(loadAllPublicNames);');
         expect(dataSource).toContain('const fetchPublicNamesDataset = cache(async () =>');
         expect(dataSource).not.toContain('export const fetchAllPublicNames = unstable_cache(');

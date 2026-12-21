@@ -3,7 +3,7 @@ import { getNameMeaningModel } from '@/lib/nameMeaningCatalog';
 import { nameMeaningMetadata } from '@/lib/nameMeaning';
 import MeaningDetail from '../MeaningDetail';
 
-export const revalidate = 600;
+export const revalidate = 3600;
 type Props = { params: Promise<{ name: string }> };
 
 export async function generateMetadata({ params }: Props) {

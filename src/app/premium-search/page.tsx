@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
 import ClientPage from './ClientPage';
-import { fetchPremiumPublishedCount } from '@/lib/premiumNameDetails';
+import { fetchPublishedCatalogCounts } from '@/lib/premiumNameDetails';
 import { siteUrl, staticOgUrl } from '@/lib/seo';
 import { namingBrandDescription, premiumCurationDescription, namingScienceNames, premiumSearchDescription } from '@/data/namingApproach';
 import { NamingApproachSummary } from '@/components/NamingApproachSummary';
@@ -10,7 +10,7 @@ import { SoftYellowGlowBackground } from '@/components/ui/background-components'
 
 const baseUrl = siteUrl.replace(/\/$/, '');
 const socialImage = staticOgUrl('premium-search');
-export const revalidate = 600;
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
     title: { absolute: `${premiumSearchTitle} | NameMongkol` },
@@ -103,7 +103,8 @@ const createJsonLd = (count: number | null) => ({
 });
 
 export default async function PremiumSearchPage() {
-    const jsonLd = createJsonLd(await fetchPremiumPublishedCount());
+    const counts = await fetchPublishedCatalogCounts();
+    const jsonLd = createJsonLd(counts.premium);
     return (
         <>
             <script
@@ -114,7 +115,7 @@ export default async function PremiumSearchPage() {
             <SoftYellowGlowBackground className="overflow-x-hidden font-sans text-[#5a5a82] selection:bg-amber-200 selection:text-[#172033]">
                 <main className="relative z-10 mx-auto w-full max-w-7xl px-4 pb-24 pt-4 sm:px-6 md:pt-28">
                     <div className="space-y-4 md:space-y-10">
-                        <ClientPage />
+                        <ClientPage freeNamesCount={counts.free} />
                         <PremiumSearchGuide />
                         <NamingApproachSummary premium />
                     </div>

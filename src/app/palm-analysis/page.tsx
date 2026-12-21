@@ -4,7 +4,7 @@ import PalmAnalysisClient from './PalmAnalysisClient';
 import { PalmSeoContent } from '@/components/PalmSeoContent';
 import PalmHeroBanner from '@/components/palm-analysis/PalmHeroBanner';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 const canonicalUrl = `${siteUrl.replace(/\/$/, '')}/palm-analysis`;
 
 export const metadata: Metadata = {
@@ -31,13 +31,13 @@ export const metadata: Metadata = {
     siteName: 'NameMongkol',
     locale: 'th_TH',
     type: 'website',
-    images: [`${siteUrl}/api/og?variant=palm`],
+    images: [staticOgUrl('palm-analysis')],
   },
   twitter: {
     card: 'summary_large_image',
     title: 'วิเคราะห์ลายมือออนไลน์ด้วย AI ดู 4 เส้นหลักฟรี | NameMongkol',
     description: 'วิเคราะห์ลายมือด้วย AI จากภาพฝ่ามือจริง อ่านเส้นหลัก 4 ด้าน สรุปผลทันที',
-    images: [`${siteUrl}/api/og?variant=palm`],
+    images: [staticOgUrl('palm-analysis')],
   },
   robots: {
     index: true,

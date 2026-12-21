@@ -2,7 +2,7 @@ import Link from 'next/link';
 import Script from 'next/script';
 import { ArrowLeft, CheckCircle2, Cookie, Database, FileText, Lock, Scale, Shield } from 'lucide-react';
 import { Metadata } from 'next';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 const privacyUrl = `${siteUrl}/privacy`;
 const lastUpdated = '26 พฤศจิกายน 2569';
@@ -31,13 +31,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${siteUrl}/api/og?variant=default&title=${encodeURIComponent('นโยบายความเป็นส่วนตัว')}&subtitle=PDPA&tag=Legal`],
+        images: [staticOgUrl('privacy')],
     },
     twitter: {
         card: 'summary_large_image',
         title: 'นโยบายความเป็นส่วนตัว | NameMongkol',
         description: 'นโยบายความเป็นส่วนตัวและการคุ้มครองข้อมูลผู้ใช้ของ NameMongkol',
-        images: [`${siteUrl}/api/og?variant=default&title=${encodeURIComponent('นโยบายความเป็นส่วนตัว')}`],
+        images: [staticOgUrl('privacy')],
     },
     robots: {
         index: true,

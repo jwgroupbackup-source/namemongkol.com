@@ -4,7 +4,7 @@ import ClientHome from '@/app/ClientHome';
 import { HomeFallback } from '@/components/HomeFallback';
 import { NameCheckSeoContent } from '@/components/NameCheckSeoContent';
 import { nameCheckFaqItems, nameCheckHowTo } from '@/data/nameCheckSeo';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 export const metadata: Metadata = {
     title: { absolute: 'วิเคราะห์ชื่อ นามสกุล ฟรี เช็กเลขศาสตร์และทักษา | NameMongkol' },
@@ -21,15 +21,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [
-            `${siteUrl}/api/og?variant=default&title=วิเคราะห์ชื่อ-นามสกุลฟรี&subtitle=ถอดอักษรเป็นเลขศาสตร์+เช็กคู่เลขในชื่อ&tag=Name%20Analysis`,
-        ],
+        images: [staticOgUrl('name-check')],
     },
     twitter: {
         card: 'summary_large_image',
         title: 'วิเคราะห์ชื่อ นามสกุล ฟรี เช็กเลขศาสตร์และทักษา | NameMongkol',
         description: 'เช็กชื่อจริง-นามสกุล เห็นผลรวม ตารางถอดอักษร และคู่เลขในชื่อ-นามสกุล ไม่ใช่ดูเฉพาะผลรวมเลขศาสตร์',
-        images: [`${siteUrl}/api/og?variant=default&title=วิเคราะห์ชื่อ-นามสกุลฟรี`],
+        images: [staticOgUrl('name-check')],
     },
 };
 

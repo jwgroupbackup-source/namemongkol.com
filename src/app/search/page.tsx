@@ -1,8 +1,8 @@
 import { Metadata } from 'next';
-import { unstable_cache } from 'next/cache';
+import { cache } from 'react';
 import Link from 'next/link';
 import ClientPage from './ClientPage';
-import { fetchPublicAggregateStats } from '@/lib/publicStats';
+import { getCachedSearchStats } from '@/lib/publicStats';
 import { getLiveNameCountLabel } from '@/lib/nameCounts';
 import { queryPublicNames } from '@/lib/publicNames';
 import { siteUrl } from '@/lib/seo';
@@ -14,13 +14,11 @@ const baseUrl = siteUrl.replace(/\/$/, '');
 const searchPageTitle = 'ตั้งชื่อมงคล ค้นหาชื่อพร้อมความหมายและเลขศาสตร์ | NameMongkol';
 const searchPageDescription = 'ตั้งชื่อมงคลและค้นหาชื่อฟรีจากความหมาย เสียงอ่าน วันเกิด และเลขศาสตร์ เลือกชื่อที่ชอบแล้ววิเคราะห์ร่วมกับนามสกุล พร้อมคำอธิบายหลักที่ระบบใช้';
 
-export const revalidate = 600;
+export const revalidate = 3600;
 
-const getPreviewSeedBucket = unstable_cache(
-    async () => Math.floor(Date.now() / (revalidate * 1000)),
-    ['search-letter-preview-seed-v1'],
-    { revalidate },
-);
+// One value per server render. ISR freezes the previews for an hour without
+// a second timed cache that could outlive the page and repeat the old draw.
+const getPreviewSeedBucket = cache(() => Math.floor(Date.now() / (revalidate * 1000)));
 
 export const metadata: Metadata = {
     title: { absolute: searchPageTitle },
@@ -82,9 +80,9 @@ const birthdayDayLinks = [
 ] as const;
 
 export default async function SearchPage() {
-    const previewSeedBucket = await getPreviewSeedBucket();
+    const previewSeedBucket = getPreviewSeedBucket();
     const [aggregate, initialResult, initialLetterPreviews] = await Promise.all([
-        fetchPublicAggregateStats(),
+        getCachedSearchStats(),
         queryPublicNames({
             page: 1,
             limit: 50,

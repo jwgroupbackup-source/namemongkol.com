@@ -45,18 +45,11 @@ function getMutationClient(): SupabaseClient {
     return createServiceClient(url, key, { auth: { persistSession: false } });
 }
 
-function revalidatePremiumCatalog(sharedDetailsChanged = false) {
-    revalidateTag('premium-names', 'max');
+function expirePremiumMembership() {
+    revalidateTag('premium-names', { expire: 0 });
     revalidatePath('/api/public/premium-names');
     revalidatePath('/premium-search');
     revalidatePath('/premium-analysis');
-    if (!sharedDetailsChanged) return;
-
-    revalidateTag('public-names', 'max');
-    revalidateTag('public-stats', 'max');
-    revalidateTag('public-live-stats', 'max');
-    revalidatePath('/search');
-    revalidatePath('/names', 'layout');
 }
 
 function parsePositiveInteger(value: string | null, fallback: number) {
@@ -289,7 +282,7 @@ export async function POST(request: Request) {
         }
 
         const service = getMutationClient();
-        const sharedDetailsChanged = await ensureSharedDetails(service, sanitized.records);
+        await ensureSharedDetails(service, sanitized.records);
         const { data: insertedRows, error: insertError } = await service
             .from('premium_names')
             .upsert(sanitized.records.map(({ name }) => ({ name })), { onConflict: 'name', ignoreDuplicates: true })
@@ -298,7 +291,6 @@ export async function POST(request: Request) {
 
         const inserted = insertedRows?.length ?? 0;
         const { count } = await service.from('premium_names').select('*', { count: 'exact', head: true });
-        revalidatePremiumCatalog(sharedDetailsChanged || sanitized.records.some((record) => record.gender || record.pronunciation || record.meaning));
 
         return NextResponse.json({
             success: true,
@@ -395,7 +387,6 @@ export async function PATCH(request: Request) {
             if (error) throw error;
         }
 
-        revalidatePremiumCatalog(true);
         return NextResponse.json({ success: true });
     } catch (error) {
         console.error('Premium names PATCH error:', error);
@@ -424,7 +415,7 @@ export async function DELETE(request: Request) {
         if (error) throw error;
         if (!data) return NextResponse.json({ success: false, error: 'ไม่พบรายชื่อ Premium' }, { status: 404 });
 
-        revalidatePremiumCatalog(false);
+        expirePremiumMembership();
         return NextResponse.json({ success: true, removed: data.name });
     } catch (error) {
         console.error('Premium names DELETE error:', error);

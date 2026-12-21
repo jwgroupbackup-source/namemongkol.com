@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { THAI_NAME_INITIALS, isThaiNameInitial } from '@/data/thaiInitials';
 import { queryPublicNames } from '@/lib/publicNames';
+import { publicNameHeaders } from '@/lib/nameResponseCache';
 
-export const revalidate = 600;
+export const revalidate = 3600;
 
 export function generateStaticParams() {
     return THAI_NAME_INITIALS.map((letter) => ({ letter }));
@@ -13,7 +14,8 @@ export async function GET(
     { params }: { params: Promise<{ letter: string }> },
 ) {
     const { letter } = await params;
-    const featuredSeed = new URL(request.url).searchParams.get('seed')?.slice(0, 100) || undefined;
+    const filters = new URL(request.url).searchParams;
+    const featuredSeed = filters.get('seed')?.slice(0, 100) || undefined;
 
     if (!isThaiNameInitial(letter)) {
         return NextResponse.json(
@@ -35,9 +37,6 @@ export async function GET(
         success: true,
         ...result,
     }, {
-        headers: {
-            'Cache-Control': result.dataSource === 'database'
-                ? 'public, s-maxage=600, stale-while-revalidate=600' : 'no-store',
-        },
+        headers: publicNameHeaders(filters, result.dataSource, letter),
     });
 }

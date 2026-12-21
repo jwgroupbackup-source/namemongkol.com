@@ -2,7 +2,7 @@ import { Metadata } from 'next';
 import Script from 'next/script';
 import { Suspense } from 'react';
 import LoginClientPage from './ClientPage';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 export const metadata: Metadata = {
     title: 'เข้าสู่ระบบ | NameMongkol - วิเคราะห์ชื่อมงคล',
@@ -16,13 +16,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${siteUrl}/api/og?variant=default&title=เข้าสู่ระบบ&subtitle=สมาชิก%20NameMongkol&tag=Login`],
+        images: [staticOgUrl('login')],
     },
     twitter: {
         card: 'summary_large_image',
         title: 'เข้าสู่ระบบ | NameMongkol',
         description: 'เข้าสู่ระบบเพื่อใช้งานบริการวิเคราะห์ชื่อมงคลครบวงจร',
-        images: [`${siteUrl}/api/og?variant=default&title=เข้าสู่ระบบ&subtitle=สมาชิก%20NameMongkol&tag=Login`],
+        images: [staticOgUrl('login')],
     },
     alternates: {
         canonical: `${siteUrl}/login`,

@@ -33,9 +33,9 @@ describe('search result session cache', () => {
     });
     it('creates a stable key for one filter and page combination', () => {
         expect(createSearchResultCacheKey({ day: 'monday', gender: 'male', initial: 'ก' }, 2))
-            .toBe('server-randomized-v7-green-sum-grades|monday|male|ก|2|canonical');
+            .toBe('server-randomized-v8-hourly|monday|male|ก|2|canonical');
         expect(createSearchResultCacheKey({ day: 'monday', gender: 'male', initial: 'ก' }, 1, 'session-1'))
-            .toBe('server-randomized-v7-green-sum-grades|monday|male|ก|1|session-1');
+            .toBe('server-randomized-v8-hourly|monday|male|ก|1|session-1');
     });
 
     it('returns cached results and refreshes their LRU position', () => {
@@ -53,9 +53,9 @@ describe('search result session cache', () => {
 
     it('uses the pre-rendered endpoint for a first-page initial-only filter', () => {
         expect(createPublicNamesRequestUrl({ day: 'all', gender: 'all', initial: 'ฉ' }, 1))
-            .toBe('/api/public/name-initials/%E0%B8%89?v=server-randomized-v7-green-sum-grades');
+            .toBe('/api/public/name-initials/%E0%B8%89?v=server-randomized-v8-hourly');
         expect(createPublicNamesRequestUrl({ day: 'all', gender: 'all', initial: 'ฉ' }, 1, 'session-1'))
-            .toBe('/api/public/name-initials/%E0%B8%89?v=server-randomized-v7-green-sum-grades&seed=session-1');
+            .toBe('/api/public/name-initials/%E0%B8%89?v=server-randomized-v8-hourly&seed=session-1');
     });
 
     it('keeps combined filters and later pages on the dynamic endpoint', () => {

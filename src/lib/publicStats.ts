@@ -3,7 +3,8 @@ import { premiumNamesRaw } from '@/data/premiumNamesRaw';
 import { countRawNameLines } from '@/lib/nameCounts';
 import { unstable_cache } from 'next/cache';
 
-export const PUBLIC_STATS_REVALIDATE_SECONDS = 120;
+export const PUBLIC_STATS_REVALIDATE_SECONDS = 300;
+let cachedPremiumNameCount: number | undefined;
 
 export const emptyActivityCounts = {
     analysis: 0,
@@ -40,7 +41,8 @@ export type PublicAggregateStats = {
     ts: string;
 };
 
-export function getPublicStatsCacheHeaders() {
+export function getPublicStatsCacheHeaders(success: boolean) {
+    if (!success) return { 'Cache-Control': 'no-store' };
     return {
         'Cache-Control': `public, s-maxage=${PUBLIC_STATS_REVALIDATE_SECONDS}, stale-while-revalidate=300`,
     };
@@ -92,6 +94,34 @@ const countValue = (result: { count: number | null; error?: unknown } | null | u
     return result.count ?? 0;
 };
 
+// /search renders only the weekly activity and review badges. Keep its cache
+// independent of the online counters, including their shorter lifetime and tags.
+async function fetchSearchStats(supabase: ReturnType<typeof getServiceClient>, now: Date) {
+    if (!supabase) {
+        return { success: false, stats: { weeklyAnalyses: 0, avgRating: 0, reviewCount: 0 } };
+    }
+    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    const [weekly, reviews] = await Promise.all([
+        supabase.from('analysis_results').select('*', { count: 'exact', head: true }).gte('created_at', weekAgo),
+        supabase.from('reviews').select('rating').eq('status', 'approved'),
+    ]);
+    const ratings = reviews.error ? [] : reviews.data ?? [];
+    const reviewCount = ratings.length;
+    const avgRating = reviewCount > 0
+        ? ratings.reduce((sum, row: { rating: number | null }) => sum + (row.rating ?? 0), 0) / reviewCount
+        : 0;
+    return {
+        success: !weekly.error && !reviews.error,
+        stats: { weeklyAnalyses: countValue(weekly), avgRating: Number(avgRating.toFixed(1)), reviewCount },
+    };
+}
+
+export const getCachedSearchStats = unstable_cache(
+    () => fetchSearchStats(getServiceClient(), new Date()),
+    ['public-search-stats:v1'],
+    { revalidate: 3600 },
+);
+
 export async function fetchPublicAggregateStats(): Promise<PublicAggregateStats> {
     const now = new Date();
     const supabase = getServiceClient();
@@ -102,31 +132,31 @@ export async function fetchPublicAggregateStats(): Promise<PublicAggregateStats>
 
     const ago5m = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
     const ago30m = new Date(now.getTime() - 30 * 60 * 1000).toISOString();
-    const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+    // HEAD drops the Postgres error body. Request just one row with an exact
+    // count so we can distinguish an older schema from an actual read failure.
     const namesTotalPromise = supabase
         .from('auspicious_names')
-        .select('*', { count: 'exact', head: true })
+        .select('name', { count: 'exact' })
+        .limit(1)
         .neq('publication_status', 'hidden');
 
     const [
         onlineRes,
         eventsRes,
         analysisTotalRes,
-        weeklyAnalysisRes,
+        searchStats,
         userTotalRes,
-        reviewsRes,
         initialNamesTotalRes,
     ] = await Promise.all([
         supabase.from('user_action_events').select('session_id').gte('created_at', ago5m),
         supabase.from('user_action_events').select('button_key').gte('created_at', ago30m),
         supabase.from('analysis_results').select('*', { count: 'exact', head: true }),
-        supabase.from('analysis_results').select('*', { count: 'exact', head: true }).gte('created_at', weekAgo),
+        fetchSearchStats(supabase, now),
         supabase.from('user_profiles').select('*', { count: 'exact', head: true }),
-        supabase.from('reviews').select('rating').eq('status', 'approved'),
         namesTotalPromise,
     ]);
 
-    const namesTotalRes = initialNamesTotalRes.error && /publication_status/i.test(initialNamesTotalRes.error.message ?? '')
+    const namesTotalRes = initialNamesTotalRes.error?.code === '42703' && /\bpublication_status\b/i.test(initialNamesTotalRes.error.message)
         ? await supabase.from('auspicious_names').select('*', { count: 'exact', head: true })
         : initialNamesTotalRes;
 
@@ -171,15 +201,10 @@ export async function fetchPublicAggregateStats(): Promise<PublicAggregateStats>
 
     const totalUsers = countValue(userTotalRes);
     const totalAnalyses = countValue(analysisTotalRes);
-    const weeklyAnalyses = countValue(weeklyAnalysisRes);
+    const { weeklyAnalyses, reviewCount, avgRating } = searchStats.stats;
     const totalNames = countValue(namesTotalRes);
-    const totalPremiumNames = countRawNameLines(premiumNamesRaw);
-    const reviews = reviewsRes.error ? [] : reviewsRes.data ?? [];
-    const reviewCount = reviews.length;
-    const avgRating = reviewCount > 0
-        ? reviews.reduce((sum, row: { rating: number | null }) => sum + (row.rating ?? 0), 0) / reviewCount
-        : 0;
-
+    // The bundled list is immutable until the next deployment.
+    const totalPremiumNames = cachedPremiumNameCount ??= countRawNameLines(premiumNamesRaw);
     return {
         success: true,
         onlineNow,
@@ -194,7 +219,7 @@ export async function fetchPublicAggregateStats(): Promise<PublicAggregateStats>
             totalUsers,
             totalAnalyses,
             weeklyAnalyses,
-            avgRating: Number(avgRating.toFixed(1)),
+            avgRating,
             reviewCount,
             totalApprovedReviews: reviewCount,
             totalNames,
@@ -209,7 +234,7 @@ export async function fetchPublicAggregateStats(): Promise<PublicAggregateStats>
 // cache entry so a refresh does not run the same database work twice.
 export const getCachedPublicAggregateStats = unstable_cache(
     fetchPublicAggregateStats,
-    ['public-aggregate-stats:v4'],
+    ['public-aggregate-stats:v5'],
     {
         revalidate: PUBLIC_STATS_REVALIDATE_SECONDS,
         tags: ['public-stats', 'public-live-stats'],

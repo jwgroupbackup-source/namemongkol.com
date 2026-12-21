@@ -2,13 +2,13 @@ import { Metadata } from 'next';
 import Link from 'next/link';
 import Script from 'next/script';
 import ClientPage from './ClientPage';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 const baseUrl = siteUrl.replace(/\/$/, '');
 
 const seoTitle = 'สร้างชื่อมงคล AI Grade A+ | ตั้งชื่อมงคลตามวันเกิด พร้อมเลขศาสตร์ | NameMongkol';
 const seoDescription = 'สร้างชื่อมงคลด้วย AI Grade A+ สำหรับตั้งชื่อลูก เปลี่ยนชื่อ หรือชื่อแบรนด์ ระบบคัดชื่อจากอักษรที่ต้องการ พร้อมพิจารณาผลรวมเลขศาสตร์และความเป็นมงคล ใช้งานง่ายบน NameMongkol';
-const ogImage = `${baseUrl}/api/og?variant=default&title=${encodeURIComponent('สร้างชื่อมงคลด้วย AI Grade A+')}&subtitle=${encodeURIComponent('ตั้งชื่อลูก เปลี่ยนชื่อ และชื่อแบรนด์ พร้อมเลขศาสตร์')}&tag=${encodeURIComponent('AI Name Generator')}`;
+const ogImage = staticOgUrl('name-generator');
 
 const faqItems = [
     {

@@ -1,5 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
-import { revalidatePath, revalidateTag } from 'next/cache';
+import { revalidateTag } from 'next/cache';
+import { expireNameVisibility } from '@/lib/publicNameInvalidation';
+import { ARTICLE_NAME_TABLE_TAG } from '@/lib/articleNameTableCache';
 import { NextResponse } from 'next/server';
 
 function matchesSecret(value: string | null, expected: string | undefined) {
@@ -14,11 +16,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
-    revalidateTag('public-names', 'max');
-    revalidateTag('public-stats', 'max');
-    revalidateTag('public-live-stats', 'max');
-    revalidatePath('/search');
-    revalidatePath('/names', 'layout');
+    // An external import may have withdrawn multiple names without sending IDs.
+    expireNameVisibility();
+    revalidateTag(ARTICLE_NAME_TABLE_TAG, { expire: 0 });
 
     return NextResponse.json({ success: true });
 }

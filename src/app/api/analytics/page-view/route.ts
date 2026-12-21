@@ -2,6 +2,7 @@ import { normalizeTrafficPath, pageViewInputSchema } from '@/lib/pageTraffic';
 import { thaiActivityDate } from '@/lib/memberActivityDates';
 import { isLocalTrafficHost, trafficHeaders, trafficResponse, trafficService, trafficVisitorHash } from '@/lib/pageTrafficServer';
 import { checkPageTrafficRateLimit } from '@/lib/pageTrafficRateLimit';
+import { isAutomatedAnalyticsAgent } from '@/lib/analyticsAgent';
 
 const MAX_BODY_BYTES = 2048;
 async function readBoundedBody(request: Request): Promise<{ text: string } | { status: 400 | 413 }> {
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
     const ignored = () => new Response(null, { status: 204, headers: trafficHeaders });
     if (process.env.VERCEL_ENV === 'preview' || isLocalTrafficHost(new URL(request.url).hostname) ||
         request.headers.get('dnt') === '1' || request.headers.get('sec-gpc') === '1' ||
-        /bot|crawler|spider|headless|lighthouse|prerender/i.test(request.headers.get('user-agent') ?? '')) return ignored();
+        isAutomatedAnalyticsAgent(request.headers.get('user-agent'))) return ignored();
     if (!request.headers.get('content-type')?.includes('application/json')) return trafficResponse({ success: false }, 415);
     const contentLength = request.headers.get('content-length');
     if (contentLength !== null) {

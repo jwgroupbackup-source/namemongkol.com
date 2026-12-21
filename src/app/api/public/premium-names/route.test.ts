@@ -16,7 +16,7 @@ describe('public premium catalog response', () => {
         mocks.latest.mockResolvedValue('2026-11-17T00:00:00.000Z');
         const response = await GET();
         expect(await response.json()).toEqual({ success: true, data, total: 1, latestAddedAt: '2026-11-17T00:00:00.000Z' });
-        expect(response.headers.get('Cache-Control')).toContain('s-maxage=600');
+        expect(response.headers.get('Cache-Control')).toContain('s-maxage=3600');
     });
 
     it('does not cache a transient database failure as an empty catalog', async () => {

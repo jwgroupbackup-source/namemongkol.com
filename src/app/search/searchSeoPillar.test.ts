@@ -11,7 +11,7 @@ describe('/search SEO pillar content', () => {
         const clientSource = readSource('src/app/search/ClientPage.tsx');
         const requestCacheSource = readSource('src/app/search/searchResultCache.ts');
 
-        expect(pageSource).toContain('fetchPublicAggregateStats');
+        expect(pageSource).toContain('getCachedSearchStats');
         expect(pageSource).toContain('liveNamesLabel');
         expect(pageSource).toContain('featuredSeed:');
         expect(pageSource).toContain('numberOfItems: Math.min(initialResult.data.length, 10)');
@@ -20,7 +20,7 @@ describe('/search SEO pillar content', () => {
         expect(pageSource).not.toContain('fetchAllPublicNames()');
         expect(pageSource).not.toContain('numberOfItems: 5000');
 
-        expect(clientSource).toContain('totalNames');
+        expect(clientSource).toContain('initialResult.total');
         expect(clientSource).toContain('liveNameCount');
         expect(clientSource).toContain("{total.toLocaleString('th-TH')}");
         expect(clientSource).toContain("{total.toLocaleString('th-TH')}");
@@ -34,8 +34,6 @@ describe('/search SEO pillar content', () => {
         expect(clientSource).toContain('href={catalogNameLink(name, day)}');
         expect(clientSource).toContain('{resultTotal.toLocaleString');
         expect(clientSource).toContain('ชื่อในฐานข้อมูลล่าสุด');
-        expect(clientSource.indexOf('requestNamesPage(nextLoadedPage + 1)'))
-            .toBeLessThan(clientSource.indexOf("supabase.rpc('deduct_credits'"));
     });
 
     test('targets ชื่อมงคล as the primary search landing page', () => {

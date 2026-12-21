@@ -9,6 +9,8 @@
  *   <button data-track="login.social.google">Login with Google</button>
  */
 
+import { isAutomatedAnalyticsAgent } from './analyticsAgent';
+
 const CLICK_SAMPLE_RATE = 0.15;
 const DEDUPE_WINDOW_MS = 2000;
 const BATCH_FLUSH_MS = 10_000;
@@ -165,6 +167,7 @@ export async function trackEvent(
     options: TrackEventOptions = {},
 ): Promise<void> {
     try {
+        if (typeof navigator !== 'undefined' && isAutomatedAnalyticsAgent(navigator.userAgent)) return;
         const normalizedKey = buttonKey.toLowerCase();
         // The shop key already identifies the placement and product. Never attach form context.
         const isShop = normalizedKey.startsWith(SHOP_PREFIX);
@@ -221,6 +224,7 @@ let _listenerAttached = false;
 
 export function attachAutoCapture(): void {
     if (typeof window === 'undefined' || _listenerAttached) return;
+    if (isAutomatedAnalyticsAgent(navigator.userAgent)) return;
     _listenerAttached = true;
 
     function handleClick(e: MouseEvent) {

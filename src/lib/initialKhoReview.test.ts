@@ -141,7 +141,7 @@ describe('initial ข linguistic review', () => {
         expect(publicStats).toContain(".neq('publication_status', 'hidden')");
         expect(migration).toContain('admin_apply_name_linguistic_review');
         expect(migration).toContain("publication_status in ('published', 'hidden')");
-        expect(revalidateRoute).toContain("revalidateTag('public-names', 'max')");
-        expect(revalidateRoute).toContain("revalidateTag('public-stats', 'max')");
+        expect(revalidateRoute).toContain('expireNameVisibility()');
+        expect(revalidateRoute).toContain('revalidateTag(ARTICLE_NAME_TABLE_TAG, { expire: 0 })');
     });
 });

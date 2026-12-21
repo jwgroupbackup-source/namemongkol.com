@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { fetchAllPublicNames } from '@/lib/publicNames';
 import { prepareReviewedNames } from '@/lib/reviewedNames';
 import { publicNameChoice } from '@/lib/nameChoices';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import {
     babyNamingTitle,
     babyNamingDescription,
@@ -21,9 +21,9 @@ import { NamingGuide } from '@/components/names/NamingGuide';
 import { NamingIntentLinks } from '@/components/names/NamingIntentLinks';
 import { NameBrowser } from '@/components/names/NameBrowser';
 import styles from '@/components/names/naming.module.css';
-export const revalidate = 600;
+export const revalidate = 3600;
 const pageUrl = `${siteUrl}/names`;
-const shareImage = `${siteUrl}/api/og?${new URLSearchParams({ variant: 'default', title: 'ตั้งชื่อลูกพร้อมความหมาย', subtitle: 'เลือกชื่อลูกชาย ลูกสาว และไอเดียชื่อเล่น', tag: 'Baby Names' })}`;
+const shareImage = staticOgUrl('names');
 
 export const metadata: Metadata = {
     title: { absolute: babyNamingTitle },

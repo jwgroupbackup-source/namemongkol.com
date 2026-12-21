@@ -24,7 +24,7 @@ vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ from: () => ({ 
         if (state.offline) return { data: null, error: { message: 'offline' } };
         return {
             data: Array.from({ length: 2305 }, (_, index) => ({
-                name: `กมล${index}`, gender: 'neutral', meaning: 'ใจ',
+                name: `กมล${index}`, gender: 'neutral', meaning: 'ใจ', meaning_status: 'approved',
                 publication_status: state.hideFirst && index === 0 ? 'hidden' : 'published',
             })).slice(from, to + 1),
             error: null, count: state.count ? 2305 : undefined,
@@ -84,12 +84,22 @@ test('a tagged refresh drops hidden names even within the in-process lifetime', 
     expect((await fetchAllPublicNames()).some(item => item.name === 'กมล0')).toBe(false);
 });
 
+test('withdrawal invalidates the already prepared reviewed catalog as well', async () => {
+    const before = await queryPublicNames({ reviewedOnly: true, initial: 'ก' });
+    expect(before.total).toBe(2305);
+    state.hideFirst = true;
+    state.cache.clear();
+    const after = await queryPublicNames({ reviewedOnly: true, initial: 'ก' });
+    expect(after.total).toBe(2304);
+    expect(after.data.some(item => item.name === 'กมล0')).toBe(false);
+});
+
 test('expires local data and shares one reload across concurrent API requests', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(100_000);
     const first = await fetchAllPublicNames();
-    now.mockReturnValue(159_999);
+    now.mockReturnValue(3_699_999);
     expect(await fetchAllPublicNames()).toBe(first);
-    now.mockReturnValue(160_000);
+    now.mockReturnValue(3_700_000);
     const [a, b] = await Promise.all([fetchAllPublicNames(), fetchAllPublicNames()]);
     expect(a).not.toBe(first);
     expect(a).toBe(b);

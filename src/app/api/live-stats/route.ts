@@ -5,23 +5,15 @@ import {
     getPublicStatsCacheHeaders,
 } from '@/lib/publicStats';
 
-export const revalidate = 120;
+export const revalidate = 300;
 
 export async function GET() {
     try {
-        return NextResponse.json(
-            await getCachedPublicAggregateStats(),
-            { headers: getPublicStatsCacheHeaders() },
-        );
+        const aggregate = await getCachedPublicAggregateStats();
+        return NextResponse.json(aggregate, { headers: getPublicStatsCacheHeaders(aggregate.success) });
     } catch (err) {
         console.error('[live-stats]', err);
 
-        return NextResponse.json(
-            fallbackPublicAggregateStats(),
-            {
-                status: 200,
-                headers: getPublicStatsCacheHeaders(),
-            },
-        );
+        return NextResponse.json(fallbackPublicAggregateStats(), { headers: getPublicStatsCacheHeaders(false) });
     }
 }

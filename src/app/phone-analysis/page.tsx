@@ -4,7 +4,7 @@ import ClientPage from './ClientPage';
 import { PhoneSeoContent } from '@/components/PhoneSeoContent';
 import { PhoneFAQSection } from '@/components/PhoneFAQSection';
 import { phoneFaqs } from '@/lib/phoneSeo';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 const baseUrl = siteUrl.replace(/\/$/, '');
 const phonePageUrl = `${baseUrl}/phone-analysis`;
@@ -38,13 +38,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${baseUrl}/api/og?variant=phone`],
+        images: [staticOgUrl('phone-analysis')],
     },
     twitter: {
         card: 'summary_large_image',
         title: phonePageTitle,
         description: phonePageDescription,
-        images: [`${baseUrl}/api/og?variant=phone`],
+        images: [staticOgUrl('phone-analysis')],
     },
     alternates: {
         canonical: phonePageUrl,

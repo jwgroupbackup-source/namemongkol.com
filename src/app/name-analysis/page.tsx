@@ -1,7 +1,7 @@
 import { Metadata } from 'next';
 import Link from 'next/link';
 import ClientPage from './ClientPage';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 
 export const metadata: Metadata = {
@@ -16,10 +16,11 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${siteUrl}/api/og?variant=default&title=${encodeURIComponent('เช็คชื่อมงคล วิเคราะห์หลายชื่อ')}&subtitle=${encodeURIComponent('ตรวจเลขศาสตร์ ทักษา กาลกิณี จัดเกรด A+')}&tag=${encodeURIComponent('Bulk Analysis')}`],
+        images: [staticOgUrl('name-analysis')],
     },
     twitter: {
         card: 'summary_large_image',
+        images: [staticOgUrl('name-analysis')],
         title: 'เปรียบเทียบชื่อหลายชื่อและจัดเกรด | NameMongkol',
         description: 'เครื่องมือสำหรับคัดและเปรียบเทียบรายชื่อจำนวนมาก ไม่ใช่หน้าตรวจชื่อกับนามสกุลแบบรายบุคคล',
     },
@@ -64,7 +65,7 @@ const softwareAppSchema = {
         'Export ผลลัพธ์เป็น CSV และ PDF',
         'บันทึกประวัติการวิเคราะห์',
     ],
-    'screenshot': `${siteUrl}/api/og?variant=default&title=Bulk%20Name%20Analysis`,
+    'screenshot': staticOgUrl('name-analysis'),
 };
 
 const faqSchema = {

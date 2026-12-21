@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
 import ClientPage from './ClientPage';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 import { namingBrandDescription, premiumCurationDescription, namingScienceNames, premiumAnalysisDescription } from '@/data/namingApproach';
 import { NamingApproachSummary, NamingApproachFaq } from '@/components/NamingApproachSummary';
 
@@ -18,13 +18,13 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${baseUrl}/api/og?variant=default&title=วิเคราะห์ชื่อมงคลขั้นสูง&subtitle=คัดจากฐานพรีเมียม%20ตามวันเกิดและนามสกุล&tag=Premium%20Analysis`],
+        images: [staticOgUrl('premium-analysis')],
     },
     twitter: {
         card: 'summary_large_image',
         title: 'วิเคราะห์ชื่อมงคลขั้นสูง - เจาะลึกดวงชะตา | NameMongkol',
         description: premiumAnalysisDescription,
-        images: [`${baseUrl}/api/og?variant=default&title=วิเคราะห์ชื่อมงคลขั้นสูง`],
+        images: [staticOgUrl('premium-analysis')],
     },
     alternates: {
         canonical: `${baseUrl}/premium-analysis`,

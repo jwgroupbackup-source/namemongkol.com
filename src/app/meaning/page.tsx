@@ -7,7 +7,7 @@ import { meaningHubSchema, meaningPath, normalizeMeaningName, serializeMeaningSc
 import { siteUrl, staticOgUrl } from '@/lib/seo';
 import styles from './meaning.module.css';
 
-export const revalidate = 600;
+export const revalidate = 3600;
 const title = 'ความหมายชื่อและข้อมูลคำอ่าน';
 const description = 'อ่านความหมายชื่อจากข้อมูลที่เว็บไซต์เผยแพร่ พร้อมสถานะคำอ่าน ที่มาของข้อมูล และชื่อที่มีแนวความหมายใกล้กัน แยกจากการวิเคราะห์เลขศาสตร์';
 type Props = { searchParams: Promise<{ name?: string | string[] }> };
