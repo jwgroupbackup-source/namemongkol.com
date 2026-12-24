@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pendingPremiumAnalysisRequest, premiumAnalysisAttempt, premiumAnalysisRequestSchema } from './premiumAnalysisRequest';
+import { pendingPremiumAnalysisRequest, premiumAnalysisAttempt, premiumAnalysisRequestSchema, premiumUnavailableMessage, readPremiumResponse } from './premiumAnalysisRequest';
 
 const input = { surname: 'ทดสอบ', birthDate: '2000-01-01', birthTime: '12:00',
     gender: 'male' as const, focus: 'WEALTH' as const, excludedNames: [], isNewBatch: false };
@@ -10,6 +10,17 @@ function store() {
         removeItem: (key: string) => { values.delete(key); } };
 }
 describe('premium purchase request identity', () => {
+    it.each(['Action disabled on preview', '<html>Bad Gateway</html>', ''])('does not display raw proxy failures (%s)', async body => {
+        await expect(readPremiumResponse(new Response(body, { status: 405 }))).rejects.toThrow(premiumUnavailableMessage);
+    });
+    it('reports structured API failures and requires a delivered result and balance', async () => {
+        await expect(readPremiumResponse(Response.json({ success: false, error: 'เครดิตไม่เพียงพอ' }, { status: 402 })))
+            .rejects.toThrow('เครดิตไม่เพียงพอ');
+        await expect(readPremiumResponse(Response.json({ success: true, results: [], remainingCredits: 0 })))
+            .rejects.toThrow(premiumUnavailableMessage);
+        const data = { success: true, results: [{ name: 'ทดสอบ' }], remainingCredits: 0 };
+        await expect(readPremiumResponse(Response.json(data))).resolves.toEqual(data);
+    });
     it('reuses an unresolved request across retries/reloads without storing personal fields', async () => {
         const storage = store();
         const first = await premiumAnalysisAttempt('owner', input, storage);

@@ -1,11 +1,11 @@
-// The only writes are login and a confirmed name-search purchase.
+// Limit purchases to the two explicitly confirmed name services.
 import app from 'vinext/server/fetch-handler';
 export * from 'vinext/server/fetch-handler';
 
 const allowedApi = new Set([
   '/api/live-stats', '/api/public/stats', '/api/public/home-sections',
   '/api/public/compare-names-views', '/api/public/names', '/api/public/name-suggestions',
-  '/api/public/popular-names', '/api/public/premium-names',
+  '/api/public/popular-names', '/api/public/premium-names', '/api/pricing',
 ]);
 const restricted = /^\/(admin|auth|topup|register|history|profile|slip-verification|dev-pricing-demo)(\/|\.rsc$|$)/i;
 const adminReads = new Set([
@@ -20,15 +20,19 @@ function previewResponse(body, status) {
 async function dispatch(request, env, ctx, url) {
   const login = url.pathname === '/api/auth/login' && request.method === 'POST';
   const unlock = url.pathname === '/api/search/unlock' && request.method === 'POST';
-  const allowedPost = login || unlock;
+  const premium = url.pathname === '/api/premium-analysis';
+  const allowedPost = login || unlock || (premium && request.method === 'POST');
   const callback = url.pathname === '/auth/callback' && request.method === 'GET';
   const adminRead = adminReads.has(url.pathname);
+  if (premium && (!['GET', 'POST'].includes(request.method) || request.headers.has('next-action'))) {
+    return Response.json({ success: false, error: 'ไม่รองรับคำขอนี้' }, { status: 405 });
+  }
   if ((!allowedPost && !['GET', 'HEAD'].includes(request.method)) || request.headers.has('next-action')) {
     return previewResponse('Action disabled on preview', 405);
   }
   if (allowedPost && (request.headers.get('origin') !== url.origin ||
       !/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? ''))) {
-    return previewResponse('Only same-origin JSON is allowed', 403);
+    return Response.json({ success: false, error: 'กรุณาส่งคำขอจากหน้าเว็บไซต์นี้' }, { status: 403 });
   }
   let path;
   try {
@@ -40,12 +44,12 @@ async function dispatch(request, env, ctx, url) {
   if (path.includes('\\') || path.includes('..') || path.includes('//') || path.includes('%') || (!callback && !adminRead && restricted.test(path))) {
     return previewResponse('หน้านี้ยังไม่เปิดให้ใช้งานบนเว็บทดลอง', 403);
   }
-  if (!allowedPost && !adminRead && /^\/api(\/|$)/i.test(path) && !allowedApi.has(path) && !/^\/api\/public\/name-initials\/[ก-ฮ]$/.test(path)
+  if (!allowedPost && !adminRead && !premium && /^\/api(\/|$)/i.test(path) && !allowedApi.has(path) && !/^\/api\/public\/name-initials\/[ก-ฮ]$/.test(path)
       && !/^\/api\/og\/[a-zA-Z0-9ก-๙._-]+\.png$/.test(path)) {
     return previewResponse('API disabled on preview', 403);
   }
   const input = new Request(request);
-  if (!callback && !adminRead && !unlock) input.headers.delete('cookie');
+  if (!callback && !adminRead && !unlock && !premium) input.headers.delete('cookie');
   input.headers.delete('authorization');
   return app.fetch(input, env, ctx);
 }
@@ -58,8 +62,9 @@ export default {
     const adminRead = adminReads.has(url.pathname);
     const sessionRead = request.method === 'GET' && (adminRead || url.pathname === '/auth/callback');
     const unlock = request.method === 'POST' && url.pathname === '/api/search/unlock';
-    if (!sessionRead && !unlock) response.headers.delete('Set-Cookie');
-    if (adminRead || ['/login', '/login.rsc', '/api/auth/login', '/auth/callback', '/api/search/unlock'].includes(url.pathname)) {
+    const premium = url.pathname === '/api/premium-analysis';
+    if (!sessionRead && !unlock && !premium) response.headers.delete('Set-Cookie');
+    if (premium || adminRead || ['/login', '/login.rsc', '/api/auth/login', '/auth/callback', '/api/search/unlock'].includes(url.pathname)) {
       response.headers.set('Cache-Control', 'private, no-store');
       response.headers.set('Referrer-Policy', 'same-origin');
     }

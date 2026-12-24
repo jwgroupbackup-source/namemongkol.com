@@ -27,7 +27,7 @@ async function check(path, expected = 200, method = 'GET', options = {}) {
   } else {
     assert.equal(result.headers.has('set-cookie'), false);
   }
-  if (/^\/(login|api\/auth\/login|api\/search\/unlock|auth\/callback|admin\/(users|settings)|api\/admin\/(users|preview-settings))$/.test(path.split('?')[0])) {
+  if (/^\/(login|api\/auth\/login|api\/search\/unlock|api\/premium-analysis|auth\/callback|admin\/(users|settings)|api\/admin\/(users|preview-settings))$/.test(path.split('?')[0])) {
     assert.match(result.headers.get('cache-control') ?? '', /private, no-store/);
   }
   if (path.startsWith('/admin/') && expected === 307) {
@@ -41,7 +41,7 @@ async function check(path, expected = 200, method = 'GET', options = {}) {
 
 // Prove this is the preview origin before testing the login boundary.
 assert.match(await check('/robots.txt'), /Disallow: \//);
-for (const path of ['/', '/shop', '/articles', '/search', '/premium-search']) {
+for (const path of ['/', '/shop', '/articles', '/search', '/premium-search', '/premium-analysis']) {
   const html = await check(path);
   assert.match(html, /เว็บทดลอง Cloudflare/);
   assert.doesNotMatch(html, /googletagmanager\.com\/gtm\.js/);
@@ -68,6 +68,16 @@ await check(unlock, 403, 'POST', { headers: { ...headers, origin: 'https://other
 await check(unlock, 405, 'POST', { headers: { ...headers, 'next-action': 'test' } });
 await check(unlock, 405, 'PUT');
 await check('/api/search/other', 405, 'POST', { headers });
+const premium = '/api/premium-analysis';
+const pricing = JSON.parse(await check('/api/pricing'));
+assert.ok(pricing.success && pricing.tiers.length > 0);
+assert.equal(JSON.parse(await check(premium, 401)).success, false);
+assert.equal(JSON.parse(await check(premium, 401, 'POST', { headers, body: '{}' })).success, false);
+assert.equal(JSON.parse(await check(premium, 403, 'POST', { headers: { ...headers, origin: 'https://other.test' } })).success, false);
+await check(premium, 403, 'POST', { headers: { origin: base.origin } });
+await check(premium, 405, 'POST', { headers: { ...headers, 'next-action': 'test' } });
+await check(premium, 405, 'PUT');
+await check('/api/premium-analysis/other', 405, 'POST', { headers });
 for (const path of ['/admin/users', '/admin/settings']) {
   await check(path, 307);
   await check(path, 405, 'POST');

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
 import { reportAuth, reportFailure, reportResponse } from './comparisonReportServer';
 import { commerceService } from './commerceServer';
 import { buildPremiumNameCatalog } from './premiumNameCatalog';
@@ -11,10 +12,25 @@ import { z } from 'zod';
 const unavailable = () => reportFailure(503, 'ยังยืนยันรายการไม่ได้ กรุณาลองรายการเดิมอีกครั้งเพื่อตรวจสอบผล ระบบจะไม่หักเครดิตซ้ำ');
 const selection = 'id,user_id,input,snapshot,unlocked_at,context';
 
+// Read the dedicated Worker binding only after authentication. Other preview
+// routes must continue to use their anonymous or session-scoped clients.
+async function premiumAnalysisService() {
+    if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1') return commerceService();
+    const { env } = await import('cloudflare:workers');
+    const key = env.NM_PREMIUM_SUPABASE_SECRET;
+    if (!key) throw new Error('Premium service unavailable');
+    return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+}
+
 export async function runPremiumAnalysis(request: Request) {
     try {
         const { user } = await reportAuth();
         if (!user || user.is_anonymous) return reportFailure(401, 'กรุณาเข้าสู่ระบบ');
+        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && request.headers.get('x-nm-account') !== user.id) {
+            return reportFailure(409, 'บัญชีที่เข้าสู่ระบบเปลี่ยนไป กรุณาตรวจสอบบัญชีแล้วยืนยันอีกครั้ง');
+        }
         let body: unknown;
         try {
             const raw = await request.text();
@@ -25,7 +41,7 @@ export async function runPremiumAnalysis(request: Request) {
         if (!parsed.success) return reportFailure(400, 'กรุณาตรวจสอบนามสกุล วันเกิด เวลาเกิด และรายการวิเคราะห์');
         const { requestId, input } = parsed.data;
         const inputHash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-        const service = commerceService();
+        const service = await premiumAnalysisService();
         const { data: previous, error: previousError } = await service.from('premium_analysis_drafts')
             .select(selection).eq('id', requestId).eq('user_id', user.id).maybeSingle();
         if (previousError) return unavailable();
@@ -70,7 +86,7 @@ export async function recoverPremiumAnalysis(request: Request) {
         if (!user || user.is_anonymous) return reportFailure(401, 'กรุณาเข้าสู่ระบบ');
         const id = z.uuid().safeParse(new URL(request.url).searchParams.get('requestId'));
         if (!id.success) return reportFailure(400, 'เลขรายการไม่ถูกต้อง');
-        const service = commerceService();
+        const service = await premiumAnalysisService();
         const { data, error } = await service.from('premium_analysis_drafts').select(selection)
             .eq('id', id.data).eq('user_id', user.id).maybeSingle();
         if (error) return unavailable();

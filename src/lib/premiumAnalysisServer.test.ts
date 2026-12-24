@@ -28,6 +28,18 @@ const requestId = '10000000-0000-4000-8000-000000000001';
 const request = (body: unknown = { requestId, input }) => new Request('https://example.test/api/premium-analysis', { method: 'POST', body: JSON.stringify(body) });
 const result = [{ name: 'ชื่อทดสอบ', grade: 'A', totalScore: 54, meaning: 'ทดสอบ', notes: [] }];
 describe('atomic premium analysis delivery', () => {
+    it('rejects a changed preview account before accessing any privileged data', async () => {
+        vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
+        try {
+            const changed = request();
+            changed.headers.set('X-NM-Account', 'another-user');
+            expect((await runPremiumAnalysis(changed)).status).toBe(409);
+            expect(mocks.filters).toHaveLength(0);
+            expect(mocks.rpc).not.toHaveBeenCalled();
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
     beforeEach(() => {
         vi.clearAllMocks(); mocks.user = { id: 'owner', is_anonymous: false }; mocks.previous = null; mocks.readError = null; mocks.filters = [];
         mocks.profile = { credits: 0, welcome_credits: 30, welcome_credits_granted_at: new Date().toISOString(), tier: 'vvip' };

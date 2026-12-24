@@ -24,7 +24,9 @@ import { consumePremiumSurnamePrefill } from '@/utils/premiumAnalysisPrefill';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
-import { LEGACY_PREMIUM_COST as PREMIUM_ANALYSIS_COST, pendingPremiumAnalysisRequest, premiumAnalysisAttempt, premiumAnalysisInputSchema, premiumAnalysisLastRequestKey } from '@/lib/premiumAnalysisRequest';
+import { LEGACY_PREMIUM_COST as PREMIUM_ANALYSIS_COST, pendingPremiumAnalysisRequest, premiumAnalysisAttempt, premiumAnalysisInputSchema, premiumAnalysisLastRequestKey, premiumUnavailableMessage, readPremiumResponse } from '@/lib/premiumAnalysisRequest';
+
+const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 
 const CertificateGenerator = dynamic(
     () => import('@/components/CertificateGenerator').then((m) => m.CertificateGenerator),
@@ -129,7 +131,7 @@ export default function PremiumAnalysisPage() {
                 if (!requestId) return;
                 const response = await fetch(`/api/premium-analysis?requestId=${encodeURIComponent(requestId)}`, { cache: 'no-store' });
                 if (!response.ok) return;
-                const saved = await response.json();
+                const saved = await readPremiumResponse(response);
                 const parsed = premiumAnalysisInputSchema.strip().safeParse(saved.input);
                 if (cancelled || interacted || analysisInProgress.current || !saved.success || !parsed.success
                     || !Array.isArray(saved.results) || !Number.isFinite(saved.remainingCredits)) return;
@@ -223,7 +225,7 @@ export default function PremiumAnalysisPage() {
         const loadPricing = async () => {
             try {
                 const res = await fetch('/api/pricing');
-                const data = await res.json();
+                const data = res.ok ? await res.json().catch(() => null) : null;
                 const tiers = Array.isArray(data?.tiers) ? data.tiers as PricingTier[] : [];
                 const vvipTier = findVvipTier(tiers);
 
@@ -303,7 +305,7 @@ export default function PremiumAnalysisPage() {
             });
 
             if (result.isConfirmed) {
-                router.push('/login');
+                router.push('/login?redirect=%2Fpremium-analysis');
             }
             return;
         }
@@ -359,7 +361,8 @@ export default function PremiumAnalysisPage() {
             });
 
             if (confirmation.isConfirmed) {
-                router.push('/topup?plan=vvip');
+                if (isPreview) window.location.assign('https://www.namemongkol.com/topup?plan=vvip');
+                else router.push('/topup?plan=vvip');
             }
             return;
         }
@@ -378,17 +381,21 @@ export default function PremiumAnalysisPage() {
             });
 
             if (topup.isConfirmed) {
-                router.push('/topup');
+                if (isPreview) window.location.assign('https://www.namemongkol.com/topup');
+                else router.push('/topup');
             }
             return;
         }
 
-        const confirmation = retryingConfirmedRequest ? { isConfirmed: true } : await Swal.fire({
-            title: 'ยืนยันการวิเคราะห์ชื่อมงคล',
-            html: `<p style="color:#cbd5e1">การวิเคราะห์จะใช้ <strong style="color:#fbbf24">${PREMIUM_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#34d399">${latestCredits} เครดิต</strong> (คงเหลือ ${latestCredits - PREMIUM_ANALYSIS_COST} เครดิต)</p>`,
+        const confirmation = await Swal.fire({
+            title: retryingConfirmedRequest ? 'ตรวจสอบรายการเดิม' : 'ยืนยันการวิเคราะห์ชื่อมงคล',
+            text: retryingConfirmedRequest
+                ? `ถ้าเคยหักเครดิตแล้ว จะเปิดผลเดิมโดยไม่หักซ้ำ หากรายการยังไม่สำเร็จ จะใช้ ${PREMIUM_ANALYSIS_COST} เครดิตจริงเมื่อวิเคราะห์สำเร็จ`
+                : `การวิเคราะห์นี้ใช้ ${PREMIUM_ANALYSIS_COST} เครดิตจริง ยอดจะเปลี่ยนจาก ${latestCredits.toLocaleString('th-TH')} เป็น ${(latestCredits - PREMIUM_ANALYSIS_COST).toLocaleString('th-TH')} เครดิต`,
             icon: 'question',
             showCancelButton: true,
-            confirmButtonText: `ยืนยัน (ใช้ ${PREMIUM_ANALYSIS_COST} เครดิต)`,
+            confirmButtonText: retryingConfirmedRequest ? 'ยืนยันทำรายการเดิม' : `ยืนยัน (ใช้ ${PREMIUM_ANALYSIS_COST} เครดิต)`,
+            focusCancel: true,
             cancelButtonText: 'ยกเลิก',
             confirmButtonColor: '#10b981',
             cancelButtonColor: '#64748b',
@@ -408,13 +415,11 @@ export default function PremiumAnalysisPage() {
                 throw new Error('ไม่สามารถบันทึกเลขรายการในเบราว์เซอร์นี้ได้ กรุณาอนุญาตพื้นที่จัดเก็บแล้วลองใหม่ ยังไม่ได้ส่งคำขอหักเครดิต');
             });
             const response = await fetch('/api/premium-analysis', {
-                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                method: 'POST', headers: { 'Content-Type': 'application/json', 'X-NM-Account': user.id },
+                cache: 'no-store', redirect: 'error',
                 body: JSON.stringify({ requestId: attempt.requestId, input }),
-            });
-            const data = await response.json();
-            if (!response.ok || !data.success || !Array.isArray(data.results) || !Number.isFinite(data.remainingCredits)) {
-                throw new Error(data.error || 'ยังยืนยันรายการไม่ได้ กรุณาลองรายการเดิมอีกครั้ง ระบบจะไม่หักเครดิตซ้ำ');
-            }
+            }).catch(() => { throw new Error(premiumUnavailableMessage); });
+            const data = await readPremiumResponse(response);
             const generatedResults = data.results as PremiumResult[];
             setAstrologicalDay(getAstrologicalDay(new Date(`${birthDate}T12:00:00`), analysisBirthTime));
             setDateDetails(formatThaiBirthDate(birthDate));

@@ -17,7 +17,15 @@
 
 ใช้บัญชีทดสอบที่มีอยู่แล้วบน Supabase โครงการเดียวกับเว็บจริง การเข้าด้วยบัญชีโซเชียลใหม่อาจสร้างสมาชิกจริงได้ ตรวจว่าล็อกอินแล้วแสดงชื่อสมาชิกหลังรีเฟรช และออกจากระบบเฉพาะเซสชันของเว็บทดลองได้
 
-Worker รับ POST เฉพาะ JSON จากเว็บเดียวกันที่ `/api/auth/login` และ `/api/search/unlock` ส่งต่อคุกกี้เฉพาะการยืนยันตัวตนที่ `/auth/callback` การปลดล็อกรายชื่อและเส้นทางผู้ดูแลที่อนุญาต คำตอบของเส้นทางเหล่านี้กำหนด `private, no-store` ทุกหน้าส่งคำสั่ง noindex เว็บทดลองปิดการสมัครด้วยอีเมล รีเซ็ตรหัสผ่าน เติมเงิน การใช้เครดิตกับบริการอื่นและ Server Actions
+Worker รับ POST เฉพาะ JSON จากเว็บเดียวกันที่ `/api/auth/login`, `/api/search/unlock` และ `/api/premium-analysis` ส่งต่อคุกกี้เฉพาะการยืนยันตัวตนที่ `/auth/callback` การปลดล็อกรายชื่อ การวิเคราะห์ VVIP และเส้นทางผู้ดูแลที่อนุญาต คำตอบของเส้นทางเหล่านี้กำหนด `private, no-store` ทุกหน้าส่งคำสั่ง noindex เว็บทดลองปิดการสมัครด้วยอีเมล รีเซ็ตรหัสผ่าน เติมเงิน การใช้เครดิตกับบริการอื่นและ Server Actions
+
+## คัดชื่อ VVIP บนหน้า `/premium-analysis`
+
+**เมื่อยืนยันจะใช้ 30 เครดิตจริงจากบัญชีเดียวกับเว็บไซต์หลักเพื่อคัด 20 ชื่อ** หน้าเว็บอ่านราคาแพ็กเกจจาก `GET /api/pricing` เซิร์ฟเวอร์ตรวจบัญชี สิทธิ์ VVIP และยอดเครดิตก่อนเรียก `complete_legacy_premium_analysis` เพื่อหักเครดิตและบันทึกผลในธุรกรรมเดียวกัน ถ้าการเชื่อมต่อขาด ให้กลับมาที่หน้าเดิมในแท็บเดิม ระบบตรวจผลผ่าน `GET /api/premium-analysis` และใช้เลขรายการเดิมเมื่อลองซ้ำ
+
+ตั้ง Worker Secret ชื่อ `NM_PREMIUM_SUPABASE_SECRET` บน `namemongkol-preview` เท่านั้น ใช้คีย์ service role ของโครงการ Supabase เดียวกัน ผ่านช่องป้อนของ `npx wrangler secret put NM_PREMIUM_SUPABASE_SECRET --name namemongkol-preview` หรือ stdin คีย์นี้มีสิทธิ์สูงและใช้เฉพาะฝั่งเซิร์ฟเวอร์ขณะทำงาน ห้ามใส่ในไฟล์ build, Git, `NEXT_PUBLIC_*` หรือกำหนดเป็น `SUPABASE_SERVICE_ROLE_KEY` ให้บริการอื่นใน Worker
+
+รัน `npm test -- src/lib/premiumAnalysisServer.test.ts src/lib/premiumAnalysisRequest.test.ts` เพื่อทดสอบกรณีจำลองโดยไม่ใช้เครดิตจริง
 
 ## โหลดรายชื่อเพิ่มเติมบนหน้า `/search`
 
