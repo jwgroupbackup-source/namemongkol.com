@@ -1,4 +1,4 @@
-// Preview only. Login is the sole permitted POST. Keep payments and admin disabled.
+// Preview only. Login is the sole permitted POST. Admin access is read-only.
 import app from 'vinext/server/fetch-handler';
 export * from 'vinext/server/fetch-handler';
 
@@ -8,6 +8,10 @@ const allowedApi = new Set([
   '/api/public/popular-names', '/api/public/premium-names',
 ]);
 const restricted = /^\/(admin|auth|topup|register|history|profile|slip-verification|dev-pricing-demo)(\/|\.rsc$|$)/i;
+const adminReads = new Set([
+  '/admin/settings', '/admin/settings.rsc', '/admin/users', '/admin/users.rsc',
+  '/api/admin/users', '/api/admin/preview-settings',
+]);
 
 function previewResponse(body, status) {
   return new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -16,6 +20,7 @@ function previewResponse(body, status) {
 async function dispatch(request, env, ctx, url) {
   const login = url.pathname === '/api/auth/login' && request.method === 'POST';
   const callback = url.pathname === '/auth/callback' && request.method === 'GET';
+  const adminRead = adminReads.has(url.pathname);
   if ((!login && !['GET', 'HEAD'].includes(request.method)) || request.headers.has('next-action')) {
     return previewResponse('Cloudflare preview is read-only', 405);
   }
@@ -30,16 +35,16 @@ async function dispatch(request, env, ctx, url) {
     return previewResponse('Invalid URL', 400);
   }
   if (path === '/robots.txt') return previewResponse('User-agent: *\nDisallow: /\n', 200);
-  if (path.includes('\\') || path.includes('..') || path.includes('//') || path.includes('%') || (!callback && restricted.test(path))) {
+  if (path.includes('\\') || path.includes('..') || path.includes('//') || path.includes('%') || (!callback && !adminRead && restricted.test(path))) {
     return previewResponse('หน้านี้ยังไม่เปิดให้ใช้งานบนเว็บทดลอง', 403);
   }
-  if (!login && /^\/api(\/|$)/i.test(path) && !allowedApi.has(path) && !/^\/api\/public\/name-initials\/[ก-ฮ]$/.test(path)
+  if (!login && !adminRead && /^\/api(\/|$)/i.test(path) && !allowedApi.has(path) && !/^\/api\/public\/name-initials\/[ก-ฮ]$/.test(path)
       && !/^\/api\/og\/[a-zA-Z0-9ก-๙._-]+\.png$/.test(path)) {
     return previewResponse('API disabled on preview', 403);
   }
   const input = new Request(request);
-  // Only the OAuth exchange needs the browser's PKCE verifier.
-  if (!callback) input.headers.delete('cookie');
+  // The auth callback and verified admin routes need Supabase cookies.
+  if (!callback && !adminRead) input.headers.delete('cookie');
   input.headers.delete('authorization');
   return app.fetch(input, env, ctx);
 }
@@ -49,8 +54,9 @@ export default {
     const url = new URL(request.url);
     const result = await dispatch(request, env, ctx, url);
     const response = new Response(result.body, result);
-    if (url.pathname !== '/auth/callback' || request.method !== 'GET') response.headers.delete('Set-Cookie');
-    if (['/login', '/login.rsc', '/api/auth/login', '/auth/callback'].includes(url.pathname)) {
+    const adminRead = adminReads.has(url.pathname);
+    if ((!adminRead && url.pathname !== '/auth/callback') || request.method !== 'GET') response.headers.delete('Set-Cookie');
+    if (adminRead || ['/login', '/login.rsc', '/api/auth/login', '/auth/callback'].includes(url.pathname)) {
       response.headers.set('Cache-Control', 'private, no-store');
       response.headers.set('Referrer-Policy', 'same-origin');
     }

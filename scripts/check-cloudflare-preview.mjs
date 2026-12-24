@@ -27,8 +27,14 @@ async function check(path, expected = 200, method = 'GET', options = {}) {
   } else {
     assert.equal(result.headers.has('set-cookie'), false);
   }
-  if (/^\/(login|api\/auth\/login|auth\/callback)/.test(path)) {
+  if (/^\/(login|api\/auth\/login|auth\/callback|admin\/(users|settings)|api\/admin\/(users|preview-settings))$/.test(path.split('?')[0])) {
     assert.match(result.headers.get('cache-control') ?? '', /private, no-store/);
+  }
+  if (path.startsWith('/admin/') && expected === 307) {
+    const login = new URL(result.headers.get('location'), base.origin);
+    assert.equal(login.origin, base.origin);
+    assert.equal(login.pathname, '/login');
+    assert.equal(login.searchParams.get('redirect'), path);
   }
   return result.text();
 }
@@ -54,7 +60,15 @@ assert.equal(JSON.parse(validation).code, 'VALIDATION_ERROR');
 await check('/api/auth/login', 403, 'POST', { headers: { ...headers, origin: 'https://other.test' } });
 await check('/api/auth/login', 403, 'POST', { headers: { origin: base.origin } });
 await check('/api/auth/login', 405, 'POST', { headers: { ...headers, 'next-action': 'test' } });
-for (const path of ['/register', '/auth/update-password', '/topup', '/admin', '/api/admin/names', '/slip-verification']) {
+for (const path of ['/admin/users', '/admin/settings']) {
+  await check(path, 307);
+  await check(path, 405, 'POST');
+}
+for (const path of ['/api/admin/users', '/api/admin/preview-settings']) {
+  await check(path, 401);
+  await check(path, 405, 'PUT');
+}
+for (const path of ['/register', '/auth/update-password', '/topup', '/admin', '/admin/articles', '/api/admin/names', '/slip-verification']) {
   await check(path, 403);
 }
 for (const path of ['/api/auth/register', '/api/verify-slip', '/api/webhook/stripe', '/api/analytics/ingest', '/']) {

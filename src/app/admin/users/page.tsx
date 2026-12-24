@@ -22,6 +22,7 @@ interface UserProfile {
 
 type MemberTier = 'free' | 'pro' | 'vvip';
 const MEMBER_TIERS: MemberTier[] = ['free', 'pro', 'vvip'];
+const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 
 function normalizeTier(tier?: string | null): MemberTier {
     const normalized = (tier || '').toLowerCase();
@@ -77,7 +78,6 @@ export default function AdminUsersPage() {
         const Swal = (await import('sweetalert2')).default;
         setLoading(true);
         try {
-            const { data: { session } } = await supabase.auth.getSession();
             const query = new URLSearchParams({
                 page: page.toString(),
                 limit: '20',
@@ -86,19 +86,17 @@ export default function AdminUsersPage() {
             if (tierFilter !== 'all') {
                 query.set('tier', tierFilter);
             }
-            const res = await fetch(`/api/admin/users?${query}`, {
-                headers: {
-                    Authorization: `Bearer ${session?.access_token || ''}`
-                }
-            });
+            const res = await fetch(`/api/admin/users?${query}`, { cache: 'no-store' });
             const data = await res.json();
+            if (!res.ok || !data.success) throw new Error('Users unavailable');
             if (data.success) {
                 setUsers(data.users);
                 setTotalPages(Math.ceil((data.total || 0) / 20));
             }
         } catch (error) {
             console.error('Error fetching users:', error);
-            Swal.fire('Error', 'Failed to load users', 'error');
+            setUsers([]);
+            Swal.fire('โหลดข้อมูลสมาชิกไม่ได้', 'กรุณาตรวจสอบสิทธิ์แล้วลองอีกครั้ง', 'error');
         } finally {
             setLoading(false);
         }
@@ -169,7 +167,7 @@ export default function AdminUsersPage() {
                             <User className="text-emerald-500" />
                             จัดการผู้ใช้งาน
                         </h1>
-                        <p className="text-slate-400 text-sm">ดูแลบัญชีและเครดิตสมาชิก</p>
+                        <p className="text-slate-400 text-sm">{preview ? 'ค้นหาบัญชีและตรวจสอบเครดิตสมาชิก' : 'ดูแลบัญชีและเครดิตสมาชิก'}</p>
                     </div>
 
                     <div className="w-full md:w-auto flex flex-col md:flex-row items-stretch md:items-center gap-3">
@@ -212,13 +210,13 @@ export default function AdminUsersPage() {
                                     <th className="px-6 py-4 text-center">Member Tier</th>
                                     <th className="px-6 py-4 text-center">Role</th>
                                     <th className="px-6 py-4 text-center">Credits</th>
-                                    <th className="px-6 py-4 text-center">Actions</th>
+                                    {!preview && <th className="px-6 py-4 text-center">Actions</th>}
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-slate-800/50">
                                 {loading ? (
                                     <tr>
-                                        <td colSpan={7} className="px-6 py-12 text-center text-slate-500">
+                                        <td colSpan={preview ? 6 : 7} className="px-6 py-12 text-center text-slate-500">
                                             <div className="flex justify-center mb-2">
                                                 <div className="animate-spin h-6 w-6 border-2 border-emerald-500 rounded-full border-t-transparent"></div>
                                             </div>
@@ -227,7 +225,7 @@ export default function AdminUsersPage() {
                                     </tr>
                                 ) : users.length === 0 ? (
                                     <tr>
-                                        <td colSpan={7} className="px-6 py-12 text-center text-slate-500">
+                                        <td colSpan={preview ? 6 : 7} className="px-6 py-12 text-center text-slate-500">
                                             ไม่พบข้อมูลผู้ใช้งาน
                                         </td>
                                     </tr>
@@ -309,14 +307,14 @@ export default function AdminUsersPage() {
                                                     )}
                                                 </div>
                                             </td>
-                                            <td className="px-6 py-4 text-center">
+                                            {!preview && <td className="px-6 py-4 text-center">
                                                 <button
                                                     onClick={() => handleEdit(user)}
                                                     className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-all"
                                                 >
                                                     <Edit2 size={16} />
                                                 </button>
-                                            </td>
+                                            </td>}
                                         </tr>
                                     ))
                                 )}
@@ -348,7 +346,7 @@ export default function AdminUsersPage() {
             </div>
 
             {/* Edit Modal */}
-            {editingUser && (
+            {!preview && editingUser && (
                 <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fade-in">
                     <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-md shadow-2xl p-6 relative">
                         <button

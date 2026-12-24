@@ -5,6 +5,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Save, Settings, Tag } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
 import { revalidateSettings } from '@/app/actions/revalidateSettings';
+import { adminSettingsKeys } from '@/lib/adminSettingsKeys';
 import {
     DEFAULT_PALM_SYSTEM_PROMPT,
     DEFAULT_PALM_USER_PROMPT,
@@ -13,6 +14,16 @@ import {
     PALM_SYSTEM_PROMPT_KEY,
     PALM_USER_PROMPT_KEY,
 } from '@/lib/palmPromptDefaults';
+
+const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+
+async function readSettings() {
+    if (!preview) return supabase.from('app_settings').select('key, value').in('key', adminSettingsKeys);
+    const response = await fetch('/api/admin/preview-settings', { cache: 'no-store' });
+    if (!response.ok) throw new Error('Settings unavailable');
+    const { data } = await response.json() as { data: { key: string; value: string }[] };
+    return { data, error: null };
+}
 
 export default function AdminSettingsPage() {
     const [gtmId, setGtmId] = useState('');
@@ -26,6 +37,7 @@ export default function AdminSettingsPage() {
     const [palmUserPrompt, setPalmUserPrompt] = useState(DEFAULT_PALM_USER_PROMPT);
     const [paymentGateway, setPaymentGateway] = useState<'stripe' | 'slip2go'>('stripe');
     const [loading, setLoading] = useState(true);
+    const [loadFailed, setLoadFailed] = useState(false);
     const [saving, setSaving] = useState(false);
 
     const isMissingAppSecretsTableError = (error: any) => {
@@ -38,23 +50,8 @@ export default function AdminSettingsPage() {
     const fetchSettings = useCallback(async () => {
         setLoading(true);
         try {
-            const { data, error } = await supabase
-                .from('app_settings')
-                .select('key, value')
-                .in('key', [
-                    'gtm_id',
-                    'tiktok_pixel_id',
-                    'facebook_pixel_id',
-                    'payment_gateway',
-                    'promptpay_number',
-                    'promptpay_id',
-                    'promptpay',
-                    'promptpay_phone',
-                    'promptpay_account',
-                    PALM_SYSTEM_PROMPT_KEY,
-                    PALM_USER_PROMPT_KEY,
-                    PALM_PROMPT_VERSION_KEY,
-                ]);
+            setLoadFailed(false);
+            const { data, error } = await readSettings();
 
             if (data) {
                 const settingsMap = data.reduce((acc: any, curr) => {
@@ -79,6 +76,7 @@ export default function AdminSettingsPage() {
                 console.error('Error fetching settings:', error);
             }
 
+            if (preview) return;
             const { data: secretData, error: secretError } = await supabase
                 .from('app_secrets')
                 .select('key')
@@ -97,6 +95,7 @@ export default function AdminSettingsPage() {
                 setHasGeminiApiKey(Boolean(secretData?.key));
             }
         } catch (error) {
+            setLoadFailed(true);
             console.error('Unexpected error:', error);
         } finally {
             setLoading(false);
@@ -108,6 +107,7 @@ export default function AdminSettingsPage() {
     }, [fetchSettings]);
 
     const handleSave = async () => {
+        if (preview) return;
         const Swal = (await import('sweetalert2')).default;
         setSaving(true);
         try {
@@ -178,6 +178,7 @@ export default function AdminSettingsPage() {
     };
 
     const handleResetPalmPrompts = async () => {
+        if (preview) return;
         // -expect-error Temporary type mismatch with external/runtime data.
             const Swal = (await import('sweetalert2')).default;
 
@@ -245,11 +246,17 @@ export default function AdminSettingsPage() {
                         <Settings className="text-emerald-500" />
                         ตั้งค่าระบบ (System Settings)
                     </h1>
-                    <p className="text-slate-400 text-sm mt-1">จัดการค่าต่างๆ ของระบบเว็บไซต์</p>
+                    <p className="text-slate-400 text-sm mt-1">{preview ? 'ดูการตั้งค่าปัจจุบันของเว็บไซต์' : 'จัดการค่าต่างๆ ของระบบเว็บไซต์'}</p>
                 </header>
 
                 {/* Settings Card */}
-                <div className="bg-slate-900/50 border border-slate-700/50 rounded-2xl p-6 md:p-8 shadow-xl backdrop-blur-sm space-y-8">
+                {preview && (loading || loadFailed) ? (
+                    <p role="status" className="text-sm text-slate-300">
+                        {loading ? 'กำลังโหลดการตั้งค่า…' : 'โหลดการตั้งค่าไม่ได้ กรุณาตรวจสอบสิทธิ์แล้วลองอีกครั้ง'}
+                        {loadFailed && <button className="ml-3 text-emerald-400 underline" onClick={fetchSettings}>ลองอีกครั้ง</button>}
+                    </p>
+                ) : (
+                <fieldset disabled={preview} className="min-w-0 bg-slate-900/50 border border-slate-700/50 rounded-2xl p-6 md:p-8 shadow-xl backdrop-blur-sm space-y-8">
 
                     {/* Payment Gateway Setting */}
                     <div className="flex flex-col md:flex-row gap-6 border-b border-slate-800 pb-8">
@@ -454,7 +461,7 @@ export default function AdminSettingsPage() {
                                 <p className="text-xs text-slate-500 mt-1">ขั้นต่ำแนะนำ 20 ตัวอักษร เพื่อให้ API ใช้ prompt นี้แทน fallback</p>
                             </div>
 
-                            <div className="flex justify-end">
+                            {!preview && <div className="flex justify-end">
                                 <button
                                     type="button"
                                     onClick={handleResetPalmPrompts}
@@ -463,10 +470,11 @@ export default function AdminSettingsPage() {
                                 >
                                     รีเซ็ตกลับค่า Default Prompt
                                 </button>
-                            </div>
+                            </div>}
                         </div>
                     </div>
 
+                    {!preview && <>
                     {/* Gemini API Key (Secret) */}
                     <div className="flex flex-col md:flex-row gap-6 border-t border-slate-800 pt-8">
                         <div className="md:w-1/3">
@@ -528,7 +536,8 @@ export default function AdminSettingsPage() {
                             )}
                         </button>
                     </div>
-                </div>
+                    </>}
+                </fieldset>)}
             </div>
         </div>
     );

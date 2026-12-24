@@ -1,4 +1,5 @@
-import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { createServerClient } from '@supabase/ssr';
+import { authPagePath } from '@/lib/authRedirect';
 import { NextResponse, type NextRequest } from 'next/server';
 
 // Simple in-memory rate limiting for proxy
@@ -105,42 +106,17 @@ export async function proxy(request: NextRequest) {
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
         {
             cookies: {
-                get(name: string) {
-                    return request.cookies.get(name)?.value;
+                getAll() {
+                    return request.cookies.getAll();
                 },
-                set(name: string, value: string, options: CookieOptions) {
-                    request.cookies.set({
-                        name,
-                        value,
-                        ...options,
-                    });
+                setAll(changes) {
+                    changes.forEach(({ name, value }) => request.cookies.set(name, value));
                     response = NextResponse.next({
                         request: {
                             headers: request.headers,
                         },
                     });
-                    response.cookies.set({
-                        name,
-                        value,
-                        ...options,
-                    });
-                },
-                remove(name: string, options: CookieOptions) {
-                    request.cookies.set({
-                        name,
-                        value: '',
-                        ...options,
-                    });
-                    response = NextResponse.next({
-                        request: {
-                            headers: request.headers,
-                        },
-                    });
-                    response.cookies.set({
-                        name,
-                        value: '',
-                        ...options,
-                    });
+                    changes.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
                 },
             },
         }
@@ -152,7 +128,19 @@ export async function proxy(request: NextRequest) {
     // 1. Admin Routes
     if (request.nextUrl.pathname.startsWith('/admin')) {
         if (!user) {
-            return NextResponse.redirect(new URL('/login', request.url));
+            const login = process.env.NEXT_PUBLIC_CF_PREVIEW === '1'
+                ? authPagePath('/login', pathname.replace(/\.rsc$/, ''))
+                : '/login';
+            return NextResponse.redirect(new URL(login, request.url));
+        }
+        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+            const { data, error } = await supabase.from('user_profiles').select('role').eq('id', user.id).single();
+            if (error || data?.role !== 'admin') {
+                return new NextResponse('หน้านี้สำหรับผู้ดูแลระบบเท่านั้น', {
+                    status: 403,
+                    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' },
+                });
+            }
         }
     }
 

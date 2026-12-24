@@ -152,12 +152,13 @@ export const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
     const menuItems: MenuItem[] = [...baseMenuItems];
 
     if (role === 'admin') {
+        const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+        if (!preview) menuItems.push({ key: 'admin-articles', nameKey: 'sidebar.adminArticles', icon: BookOpen, path: '/admin/articles' });
         menuItems.push(
-            { key: 'admin-articles', nameKey: 'sidebar.adminArticles', icon: BookOpen, path: '/admin/articles' },
             { key: 'admin-users', nameKey: 'sidebar.adminUsers', icon: UserIcon, path: '/admin/users' },
-            { key: 'admin-settings', nameKey: 'sidebar.adminSettings', icon: Settings, path: '/admin/settings' },
-            { key: 'admin-pet-names', nameKey: 'sidebar.adminPetNames', icon: PawPrint, path: '/admin/pet-names' }
+            { key: 'admin-settings', nameKey: 'sidebar.adminSettings', icon: Settings, path: '/admin/settings' }
         );
+        if (!preview) menuItems.push({ key: 'admin-pet-names', nameKey: 'sidebar.adminPetNames', icon: PawPrint, path: '/admin/pet-names' });
     }
 
     // โทนสีมนต์ขลัง: ทอง/อำพัน, ม่วงจักรวาล, น้ำเงินลึก, ชมพูทองแดง, เขียวมรกตศักดิ์สิทธิ์

@@ -1,7 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
-import { createServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
+import { createAuthedClient, requireAdminRead } from '@/lib/adminRead';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,40 +36,12 @@ function buildAdminUserSearchableText(profile: SearchableUserProfile) {
     ].join(' '));
 }
 
-async function createAuthedClient() {
-    const cookieStore = await cookies();
-    return createServerClient(
-        process.env.NEXT_PUBLIC_SUPABASE_URL!,
-        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-        {
-            cookies: {
-                getAll() {
-                    return cookieStore.getAll();
-                },
-                setAll(cookiesToSet) {
-                    try {
-                        cookiesToSet.forEach(({ name, value, options }) =>
-                            cookieStore.set(name, value, options)
-                        );
-                    } catch {
-                        // Ignored
-                    }
-                },
-            },
-        }
-    );
-}
+const userColumns = 'id,first_name,last_name,email,provider,credits,welcome_credits,welcome_credits_granted_at,role,tier,created_at';
 
 export async function GET(request: Request) {
     try {
-        const supabase = await createAuthedClient();
-
-        // Security Check
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-
-        const { data: profile } = await supabase.from('user_profiles').select('role').eq('id', user.id).single();
-        if (profile?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+        const { supabase, denied } = await requireAdminRead();
+        if (denied) return denied;
         const { searchParams } = new URL(request.url);
         const page = parseInt(searchParams.get('page') || '1');
         const limit = parseInt(searchParams.get('limit') || '20');
@@ -85,7 +56,7 @@ export async function GET(request: Request) {
         if (normalizedSearch) {
             let searchQuery = supabase
                 .from('user_profiles')
-                .select('*')
+                .select(userColumns)
                 .order('created_at', { ascending: false });
 
             if (hasTierFilter) {
@@ -113,7 +84,7 @@ export async function GET(request: Request) {
 
         let query = supabase
             .from('user_profiles')
-            .select('*', { count: 'exact' })
+            .select(userColumns, { count: 'exact' })
             .range(from, to)
             .order('created_at', { ascending: false });
 
@@ -139,6 +110,9 @@ export async function GET(request: Request) {
 }
 
 export async function PUT(request: Request) {
+    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+        return NextResponse.json({ error: 'Read-only preview' }, { status: 405 });
+    }
     try {
         const supabase = await createAuthedClient();
 
