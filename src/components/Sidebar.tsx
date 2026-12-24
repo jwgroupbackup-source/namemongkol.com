@@ -113,7 +113,7 @@ export const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
     }, [user]);
 
     const handleLogout = async () => {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut(process.env.NEXT_PUBLIC_CF_PREVIEW === '1' ? { scope: 'local' } : undefined);
         router.refresh();
         onClose();
     };

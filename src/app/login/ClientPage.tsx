@@ -6,8 +6,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Mail, Lock, ArrowRight, Facebook, Eye, EyeOff, Loader2, AlertCircle, Clock, CheckCircle } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
 import { trackEvent } from '@/lib/analytics';
-import { authPagePath, isWallpaperRedirect, safeAuthRedirect } from '@/lib/authRedirect';
+import { authPagePath, isWallpaperRedirect, oauthCallbackUrl, safeAuthRedirect } from '@/lib/authRedirect';
 import WallpaperAuthContext from '@/components/WallpaperAuthContext';
+
+const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 
 // Rate limit error interface
 interface RateLimitError {
@@ -40,8 +42,10 @@ export default function LoginClientPage() {
     const isWallpaperFlow = isWallpaperRedirect(getSafeRedirectPath());
 
     useEffect(() => {
-        if (searchParams.get('error')) setError('เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง ภาพที่เลือกยังอยู่');
-    }, [searchParams]);
+        if (searchParams.get('error')) setError(isWallpaperFlow
+            ? 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง ภาพที่เลือกยังอยู่'
+            : 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง');
+    }, [searchParams, isWallpaperFlow]);
 
     const isBulkRedirect = getSafeRedirectPath().startsWith('/name-analysis');
 
@@ -139,7 +143,7 @@ export default function LoginClientPage() {
             const { error } = await supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
-                    redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(getSafeRedirectPath())}`,
+                    redirectTo: oauthCallbackUrl(getSafeRedirectPath()),
                 },
             });
             if (error) throw error;
@@ -158,7 +162,7 @@ export default function LoginClientPage() {
             const { error } = await supabase.auth.signInWithOAuth({
                 provider: 'facebook',
                 options: {
-                    redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(getSafeRedirectPath())}`,
+                    redirectTo: oauthCallbackUrl(getSafeRedirectPath()),
                 },
             });
             if (error) throw error;
@@ -236,10 +240,10 @@ export default function LoginClientPage() {
                             {isWallpaperFlow ? 'เข้าสู่ระบบเพื่อดาวน์โหลด' : 'เข้าสู่ระบบ'}
                         </h1>
                         <p className="text-slate-400 text-sm">
-                            ยินดีต้อนรับกลับเข้าสู่ระบบ
+                            {isPreview ? 'เว็บทดลองเชื่อมกับระบบสมาชิกจริง กรุณาใช้บัญชีที่เคยสมัครไว้' : 'ยินดีต้อนรับกลับเข้าสู่ระบบ'}
                         </p>
                         {isWallpaperFlow && <WallpaperAuthContext redirect={getSafeRedirectPath()} page="login" />}
-                        {isBulkRedirect && (
+                        {!isPreview && isBulkRedirect && (
                             <p className="mt-3 text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
                                 เข้าสู่ระบบเพื่อใช้งานวิเคราะห์หลายชื่อแบบพรีเมียม (ใช้เครดิตตามจำนวนชื่อ)
                             </p>
@@ -348,13 +352,13 @@ export default function LoginClientPage() {
                                 />
                                 <span className="text-slate-400 group-hover:text-slate-300 transition-colors">จดจำฉัน</span>
                             </label>
-                            <button
+                            {!isPreview && <button
                                 type="button"
                                 onClick={() => setShowForgotPassword(true)}
                                 className="text-amber-400 hover:text-amber-300 transition-colors pointer-events-auto"
                             >
                                 ลืมรหัสผ่าน?
-                            </button>
+                            </button>}
                         </div>
 
                         {!isWallpaperFlow && agreement}
@@ -381,12 +385,12 @@ export default function LoginClientPage() {
 
                     {!isWallpaperFlow && <div className="mt-8">{socialLogin}</div>}
 
-                    <div className="mt-8 text-center text-sm text-slate-400">
+                    {!isPreview && <div className="mt-8 text-center text-sm text-slate-400">
                         ยังไม่มีบัญชีใช่ไหม?{' '}
                         <Link prefetch={false} href={authPagePath('/register', getSafeRedirectPath())} className={`text-amber-400 hover:text-amber-300 font-medium transition-colors ${isLoading ? 'pointer-events-none opacity-50' : ''}`}>
                             สมัครสมาชิก
                         </Link>
-                    </div>
+                    </div>}
                 </div>
             </div>
 

@@ -222,7 +222,7 @@ export default async function RootLayout({
           <LanguageProvider>
             {isPreview ? (
               <aside className="bg-amber-100 px-3 py-2 text-center text-sm text-amber-950" role="status">
-                เว็บทดลอง Cloudflare · ดูข้อมูลได้เท่านั้น ปิดการเข้าสู่ระบบและการใช้เครดิต
+                เว็บทดลอง Cloudflare · เข้าสู่ระบบได้ด้วยบัญชีเดิม ยังไม่เปิดให้เติมหรือใช้เครดิต
               </aside>
             ) : <Suspense fallback={null}><PageViewTracker /></Suspense>}
             {isProduction ? <GoogleTagManager gtmId={gtmId} /> : null}

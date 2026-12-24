@@ -7,9 +7,23 @@ export function safeAuthRedirect(value: unknown, fallback = '/'): string {
         if (/[\\\u0000-\u001f\u007f]/.test(decoded) || decoded.startsWith('//')) return fallback;
         const base = 'https://namemongkol.invalid';
         const url = new URL(value, base);
-        if (url.origin !== base) return fallback;
+        if (url.origin !== base || url.pathname.startsWith('//')) return fallback;
+        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' &&
+            /^\/(login|api|auth|admin|topup|register|history|profile|slip-verification|dev-pricing-demo)(\/|$)/i.test(url.pathname)) return fallback;
         return `${url.pathname}${url.search}${url.hash}`;
     } catch { return fallback; }
+}
+
+export const previewReturnCookie = '__Host-nm-preview-next';
+
+export function oauthCallbackUrl(redirect: string): string {
+    const path = safeAuthRedirect(redirect);
+    const callback = `${window.location.origin}/auth/callback`;
+    if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1') return `${callback}?next=${encodeURIComponent(path)}`;
+
+    // Keep redirectTo identical to the exact workers.dev URL in Supabase.
+    document.cookie = `${previewReturnCookie}=${encodeURIComponent(path)}; Path=/; Max-Age=600; Secure; SameSite=Lax`;
+    return callback;
 }
 
 export function isWallpaperRedirect(value: string): boolean {

@@ -143,7 +143,7 @@ export const TopNav = () => {
     }, [isDesktop]);
 
     const handleLogout = async () => {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut(process.env.NEXT_PUBLIC_CF_PREVIEW === '1' ? { scope: 'local' } : undefined);
         router.refresh();
         setIsOpen(false);
     };

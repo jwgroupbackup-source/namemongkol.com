@@ -4,32 +4,60 @@ const base = new URL(process.argv[2] || 'http://127.0.0.1:4196');
 assert.ok(
   (base.protocol === 'https:' && /^namemongkol-preview\.[a-z0-9-]+\.workers\.dev$/.test(base.hostname)) ||
   (base.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(base.hostname)),
-  'Only use the read-only preview or localhost',
+  'Only use the preview or localhost',
 );
 
-async function check(path, expected = 200, method = 'GET') {
+async function check(path, expected = 200, method = 'GET', options = {}) {
   const result = await fetch(new URL(path, base.origin), {
-    redirect: 'manual', method, signal: AbortSignal.timeout(45000),
+    redirect: 'manual', method, signal: AbortSignal.timeout(45000), ...options,
   });
   console.log(method, path, result.status);
   assert.equal(result.status, expected);
   assert.match(result.headers.get('x-robots-tag') ?? '', /noindex/);
-  assert.equal(result.headers.has('set-cookie'), false);
-  assert.match(result.headers.get('content-security-policy') ?? '', /connect-src 'self';/);
+  const csp = result.headers.get('content-security-policy') ?? '';
+  assert.match(csp, /connect-src 'self' https:\/\/[a-z0-9-]+\.supabase\.co\/auth\/v1\/user /);
+  assert.doesNotMatch(csp, /\/rpc\/|\.supabase\.co(?:[ ;]|\/rest\/v1\/[ ;])/);
+  if (path.startsWith('/auth/callback?')) {
+    const location = new URL(result.headers.get('location'));
+    assert.equal(location.origin, base.origin);
+    assert.equal(location.pathname, '/login');
+    assert.equal(location.searchParams.get('error'), 'authentication_failed');
+    assert.equal(location.searchParams.get('redirect'), '/search?q=test');
+    assert.match(result.headers.get('set-cookie') ?? '', /__Host-nm-preview-next=.*Max-Age=0/i);
+  } else {
+    assert.equal(result.headers.has('set-cookie'), false);
+  }
+  if (/^\/(login|api\/auth\/login|auth\/callback)/.test(path)) {
+    assert.match(result.headers.get('cache-control') ?? '', /private, no-store/);
+  }
   return result.text();
 }
 
-// Prove this is the preview origin before exercising the read-only boundary.
+// Prove this is the preview origin before testing the login boundary.
 assert.match(await check('/robots.txt'), /Disallow: \//);
 for (const path of ['/', '/shop', '/articles', '/search', '/premium-search']) {
   const html = await check(path);
   assert.match(html, /เว็บทดลอง Cloudflare/);
   assert.doesNotMatch(html, /googletagmanager\.com\/gtm\.js/);
 }
-for (const path of ['/login', '/topup', '/admin', '/api/admin/names', '/slip-verification']) {
+const login = await check('/login');
+// The form itself hydrates inside Suspense because it reads useSearchParams.
+assert.ok(login.includes('เว็บทดลอง Cloudflare') && login.includes('เข้าสู่ระบบ'), 'Missing login shell');
+assert.doesNotMatch(login, /ปิดการเข้าสู่ระบบ|ลืมรหัสผ่าน\?/);
+await check('/auth/callback?error=access_denied', 307, 'GET', {
+  headers: { cookie: '__Host-nm-preview-next=%2Fsearch%3Fq%3Dtest' },
+});
+const headers = { origin: base.origin, 'content-type': 'application/json' };
+// No credentials, no call to Supabase Auth. The app must reject the empty form.
+const validation = await check('/api/auth/login', 400, 'POST', { headers, body: '{}' });
+assert.equal(JSON.parse(validation).code, 'VALIDATION_ERROR');
+await check('/api/auth/login', 403, 'POST', { headers: { ...headers, origin: 'https://other.test' } });
+await check('/api/auth/login', 403, 'POST', { headers: { origin: base.origin } });
+await check('/api/auth/login', 405, 'POST', { headers: { ...headers, 'next-action': 'test' } });
+for (const path of ['/register', '/auth/update-password', '/topup', '/admin', '/api/admin/names', '/slip-verification']) {
   await check(path, 403);
 }
-for (const path of ['/api/verify-slip', '/api/webhook/stripe', '/api/analytics/ingest', '/']) {
+for (const path of ['/api/auth/register', '/api/verify-slip', '/api/webhook/stripe', '/api/analytics/ingest', '/']) {
   await check(path, 405, 'POST');
 }
 const catalog = JSON.parse(await check('/api/public/premium-names'));
