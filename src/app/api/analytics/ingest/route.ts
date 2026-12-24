@@ -79,7 +79,8 @@ function normalizeEvent(input: AnalyticsEventInput): { event?: AnalyticsInsert; 
 }
 
 export async function POST(request: NextRequest) {
-    if (isAutomatedAnalyticsAgent(request.headers.get('user-agent'))) {
+    if (request.headers.get('dnt') === '1' || request.headers.get('sec-gpc') === '1' ||
+        isAutomatedAnalyticsAgent(request.headers.get('user-agent'))) {
         return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
     }
     try {

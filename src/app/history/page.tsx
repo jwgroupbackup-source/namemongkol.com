@@ -1,6 +1,6 @@
 import { Metadata } from 'next';
 import ClientPage from './ClientPage';
-import { siteUrl } from '@/lib/seo';
+import { siteUrl, staticOgUrl } from '@/lib/seo';
 
 export const metadata: Metadata = {
     title: 'ประวัติการใช้งาน | NameMongkol - ดูผลวิเคราะห์ย้อนหลัง',
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
         siteName: 'NameMongkol',
         locale: 'th_TH',
         type: 'website',
-        images: [`${siteUrl}/api/og?variant=default&title=ประวัติการใช้งาน&subtitle=ย้อนดูผลวิเคราะห์และรายการทั้งหมดของคุณ&tag=History`],
+        images: [staticOgUrl('history')],
     },
     twitter: {
         card: 'summary',

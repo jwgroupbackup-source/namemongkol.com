@@ -1,8 +1,31 @@
 import { describe, expect, it, vi } from 'vitest';
 import { articles } from '@/data/articles';
+import * as thaksa from '@/utils/analyzeThaksa';
 import { articleAbsoluteTitle, enhanceNameArticleTables, loadArticleNameMeanings, textFromCell } from './articleNameTables';
 
 describe('progressive article name search', () => {
+    it('computes suitable days once per distinct name per render without reusing row content', () => {
+        const table = (meaning: string) => `<table><tr><th>ชื่อจริง</th><th>ความหมาย</th></tr><tr><td>ดลพร</td><td>${meaning}</td></tr></table>`;
+        const outside = table('นอกหมวด');
+        const html = `<section id="charm">${table('หนึ่ง')}${table('สอง')}</section>`
+            + `<div id="other">${outside}</div><section id="wealth">${table('สาม')}</section>`;
+        const analyze = vi.spyOn(thaksa, 'getSuitableThaksaDays');
+        try {
+            const slug = 'monday-girl-names-2569-no-sara';
+            const result = enhanceNameArticleTables(html, slug);
+            expect(analyze).toHaveBeenCalledTimes(1);
+            expect(result).toMatchObject({ total: 3, unique: 1 });
+            expect(result.groups.map(group => group.id)).toEqual(['charm', 'charm', 'wealth']);
+            expect(result.html).toContain('data-name-search="ดลพร หนึ่ง " data-name-group="charm"');
+            expect(result.html).toContain('data-name-search="ดลพร สอง " data-name-group="charm"');
+            expect(result.html).toContain('data-name-search="ดลพร สาม " data-name-group="wealth"');
+            expect(result.html).toContain(outside);
+            enhanceNameArticleTables(html, slug);
+            expect(analyze).toHaveBeenCalledTimes(2);
+        } finally {
+            analyze.mockRestore();
+        }
+    });
     it('keeps all article rows available when optional meaning data fails and skips that lookup for other articles', async () => {
         const article = articles.find(article => article.slug === 'monday-girl-names-2569-no-sara')!;
         const unavailable = vi.fn(async () => { throw new Error('catalog unavailable'); });

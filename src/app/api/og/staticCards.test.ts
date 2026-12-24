@@ -1,11 +1,16 @@
 import { expect, test, vi } from 'vitest';
 import { meaningDiscoverySeeds } from '@/data/meaningDiscovery';
 import { celebrityNameArticles, revisedCelebrityArticles } from '@/data/article-celebrity-names';
+import { getPublishedNicknameCollections, nicknameCollectionMetadata } from '@/lib/nicknameCollections';
 import { staticOgUrl } from '@/lib/seo';
+import { metadata as historyMetadata } from '@/app/history/page';
 import { generateStaticParams as wallDays, generateMetadata as dayMetadata } from '@/app/wallpapers/day/[day]/page';
 import { generateStaticParams as wallSigns, generateMetadata as signMetadata } from '@/app/wallpapers/zodiac/[sign]/page';
 import { GET, generateStaticParams } from './[card]/route';
+import { GET as legacyCard } from './route';
 
+vi.mock('server-only', () => ({}));
+vi.mock('@/app/history/ClientPage', () => ({ default: () => null }));
 vi.mock('@/app/wallpapers/ClientPage', () => ({ default: () => null }));
 vi.mock('@/lib/socialImageResponse', () => ({
     socialImageResponse: (params: URLSearchParams) => Response.json(Object.fromEntries(params)),
@@ -27,6 +32,31 @@ test('all built-in, editorial and case study images are in the build-time allowl
         expect(article.shareImage?.src).toContain(`/api/og/${card}`);
         expect(article.coverImage).toMatch(/^\/images\/articles\/.+\.webp$/);
         expect(await (await requestCard(card)).json()).toEqual(article.shareCard);
+    }
+});
+
+test('nickname collections and history use prebuilt cards with the same content as existing shared URLs', async () => {
+    const cards = new Set(generateStaticParams().map(({ card }) => card));
+    async function checkCard(key: string, original: Record<string, string>) {
+        expect(cards.has(`${key}.png`)).toBe(true);
+        const oldRequest = new Request(`https://example.test/api/og?${new URLSearchParams(original)}`);
+        expect(await (await legacyCard(oldRequest)).json()).toEqual(original);
+        expect(await (await requestCard(`${key}.png`)).json()).toEqual(original);
+    }
+
+    expect(historyMetadata.openGraph?.images).toEqual([staticOgUrl('history')]);
+    expect(historyMetadata.robots).toMatchObject({ index: false, follow: false });
+    await checkCard('history', {
+        variant: 'default', title: 'ประวัติการใช้งาน', subtitle: 'ย้อนดูผลวิเคราะห์และรายการทั้งหมดของคุณ', tag: 'History',
+    });
+    for (const collection of getPublishedNicknameCollections()) {
+        const key = collection.path.slice(1).replaceAll('/', '-');
+        const metadata = nicknameCollectionMetadata(collection);
+        expect(metadata.openGraph?.images).toEqual([{ url: staticOgUrl(key), width: 1200, height: 630, alt: collection.title }]);
+        expect(metadata.twitter?.images).toEqual([staticOgUrl(key)]);
+        await checkCard(key, {
+            variant: 'default', title: collection.title, subtitle: `${collection.entries.length} ไอเดียจากชุดชื่อเล่นฟรี`,
+        });
     }
 });
 
