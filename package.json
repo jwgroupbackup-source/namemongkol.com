@@ -21,7 +21,7 @@
     "prebuild:vinext": "node scripts/build-article-cards.mjs",
     "build:vinext": "vite build",
     "start:vinext": "vite preview",
-    "deploy:vinext": "vinext-cloudflare deploy --skip-build",
+    "deploy:vinext": "cf deploy --prebuilt",
     "test:preview": "node scripts/check-cloudflare-preview.mjs"
   },
   "dependencies": {

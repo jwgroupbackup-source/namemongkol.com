@@ -8,7 +8,7 @@
 
 1. รัน `npm ci` แล้ว `npm run build:vinext` เพื่อสร้างภาพย่อและ Worker
 2. รัน `npm run start:vinext -- --host 127.0.0.1 --port 4196 --strictPort` แล้วรัน `npm run test:preview` ในอีกเทอร์มินัล
-3. ตรวจว่าใช้บัญชีที่ต้องการด้วย `npx cf auth whoami` แล้วรัน `npm run deploy:vinext` จาก build ที่ตรวจไว้ใน checkout เดียวกัน
+3. ตรวจว่าใช้บัญชีที่ต้องการด้วย `npx cf auth whoami` แล้วรัน `npx cf deploy --prebuilt --dry-run` และ `npm run deploy:vinext` จาก build ที่ตรวจไว้ใน checkout เดียวกัน คำสั่งนี้ใช้ Cloudflare CLI โดยตรงสำหรับเว็บทดลองที่ไม่มีแคชถาวร
 4. รัน `npm run test:preview -- https://namemongkol-preview.<account>.workers.dev` โดยแทนที่ชื่อบัญชีด้วยค่าที่ Cloudflare แสดง
 
 โหมดนี้ปิดการเขียนผ่าน API และ Server Actions ปิดหน้าเข้าสู่ระบบและเติมเครดิต ไม่รับคุกกี้สมาชิก และส่งคำสั่ง noindex ข้อมูลสาธารณะยังอ่านจาก Supabase จึงอาจใช้โควตาการอ่านได้ หน้าเว็บใช้ภาพต้นฉบับและภาพย่อที่สร้างตอน build ยังไม่ได้กำหนด Cloudflare Images หรือแคช ISR แบบถาวรสำหรับ production
