@@ -68,3 +68,8 @@ next-env.d.ts
 # Local commerce verification dependencies and browser evidence
 /scratch/growth-test-deps/
 /scratch/growth-qa/
+/dist/
+.vinext/
+.cloudflare/
+.dev.vars*
+.wrangler/
