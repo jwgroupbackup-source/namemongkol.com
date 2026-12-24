@@ -34,6 +34,8 @@ import {
     type LetterPreviewResult,
 } from './letterPreviews';
 import { assertCompleteSearchPage, canUnlockSearch, unlockSearchNames } from './searchUnlock';
+import { availableSearchCredits, SEARCH_UNLOCK_COST as UNLOCK_COST, SEARCH_UNLOCK_COUNT } from '@/lib/searchPurchase';
+import { authPagePath } from '@/lib/authRedirect';
 
 
 const getDayBadgeProps = (d: string) => {
@@ -252,7 +254,16 @@ export function NameRow({ name, englishName, englishNameStatus, englishNameSourc
     );
 }
 
-const UNLOCK_COST = 10;
+const isCloudflarePreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+const unknownCharge = 'ยังยืนยันการหักเครดิตไม่ได้ กรุณาตรวจสอบยอดเครดิตก่อนทำรายการอีกครั้ง';
+const purchaseErrors: Record<string, string> = {
+    SESSION_CHANGED: 'บัญชีเข้าสู่ระบบเปลี่ยนไป กรุณาเข้าสู่ระบบอีกครั้ง',
+    PROFILE_UNAVAILABLE: 'ตรวจสอบยอดเครดิตไม่ได้ กรุณาลองใหม่อีกครั้ง',
+    BALANCE_CHANGED: 'ยอดเครดิตเปลี่ยนไป กรุณาตรวจสอบยอดและยืนยันใหม่',
+    INSUFFICIENT_CREDITS: 'เครดิตคงเหลือไม่เพียงพอ',
+    INVALID_PURCHASE: 'ข้อมูลรายชื่อไม่ครบ กรุณาโหลดหน้าใหม่',
+};
+
 function createReshuffleSeed() {
     if (typeof globalThis.crypto?.getRandomValues === 'function') {
         const values = new Uint32Array(1);
@@ -639,7 +650,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                 });
 
                 if (result.isConfirmed) {
-                    router.push('/login');
+                    router.push(authPagePath('/login', '/search' + window.location.hash));
                 }
                 return;
             }
@@ -657,15 +668,8 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                 }
 
                 if (data) {
-                    let total = data.credits ?? 0;
-                    if (data.welcome_credits && data.welcome_credits > 0 && data.welcome_credits_granted_at) {
-                        const grantedAt = new Date(data.welcome_credits_granted_at).getTime();
-                        if (Date.now() < grantedAt + 30 * 24 * 60 * 60 * 1000) {
-                            total += data.welcome_credits;
-                        }
-                    }
                     return {
-                        total,
+                        total: availableSearchCredits(data),
                         tier: (data.tier || 'free').toLowerCase()
                     };
                 }
@@ -694,10 +698,12 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
             if (latestCredits < UNLOCK_COST) {
                 const result = await Swal.fire({
                     title: 'เครดิตไม่เพียงพอ',
-                    text: `การปลดล็อกต้องใช้ ${UNLOCK_COST} เครดิต กดเพื่อเติมเงิน`,
+                    text: isCloudflarePreview
+                        ? `ต้องใช้ ${UNLOCK_COST} เครดิต คุณมี ${latestCredits} เครดิต สามารถเติมเครดิตได้ที่เว็บไซต์หลัก`
+                        : `การปลดล็อกต้องใช้ ${UNLOCK_COST} เครดิต กดเพื่อเติมเงิน`,
                     icon: 'warning',
                     showCancelButton: true,
-                    confirmButtonText: 'เติมเครดิต',
+                    confirmButtonText: isCloudflarePreview ? 'ไปเติมเครดิตที่เว็บหลัก' : 'เติมเครดิต',
                     cancelButtonText: 'ยกเลิก',
                     background: '#1e293b',
                     color: '#fff',
@@ -705,10 +711,14 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                     cancelButtonColor: '#64748b',
                     customClass: { popup: 'rounded-2xl', confirmButton: 'rounded-xl', cancelButton: 'rounded-xl' }
                 });
-                if (result.isConfirmed) router.push('/topup');
+                if (result.isConfirmed) {
+                    if (isCloudflarePreview) window.location.assign('https://www.namemongkol.com/topup');
+                    else router.push('/topup');
+                }
                 return;
             }
 
+            let historyFailed = false;
             const unlock = await unlockSearchNames({
                 ...searchStatus,
                 names, visibleCount, loadedPage, total, totalPages, isCurrent,
@@ -718,11 +728,14 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                     initial: selectedLetter,
                 }, page),
                 confirm: async count => (await Swal.fire({
-                    title: `ปลดล็อก ${UNLOCK_COST} เครดิต`,
-                    text: `โหลดเพิ่มอีก ${count} รายชื่อ`,
+                    title: `โหลดเพิ่มอีก ${count} รายชื่อ`,
+                    text: isCloudflarePreview
+                        ? `เมื่อยืนยัน จะหัก ${UNLOCK_COST} เครดิตจริงจากบัญชีเดียวกับเว็บหลัก ยอดคงเหลือจะเปลี่ยนจาก ${latestCredits.toLocaleString('th-TH')} เป็น ${(latestCredits - UNLOCK_COST).toLocaleString('th-TH')} เครดิต`
+                        : `ใช้ ${UNLOCK_COST} เครดิตเพื่อปลดล็อกรายชื่อ`,
                     icon: 'question',
                     showCancelButton: true,
-                    confirmButtonText: 'ยืนยัน',
+                    confirmButtonText: `ยืนยันใช้ ${UNLOCK_COST} เครดิต`,
+                    focusCancel: true,
                     cancelButtonText: 'ยกเลิก',
                     background: '#1e293b',
                     color: '#fff',
@@ -730,14 +743,37 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                     cancelButtonColor: '#ef4444',
                     customClass: { popup: 'rounded-2xl', confirmButton: 'rounded-xl', cancelButton: 'rounded-xl' }
                 })).isConfirmed,
-                deduct: () => supabase.rpc('deduct_credits', { amount: UNLOCK_COST }),
+                deduct: async batch => {
+                    if (!isCloudflarePreview) return supabase.rpc('deduct_credits', { amount: UNLOCK_COST });
+                    try {
+                        const response = await fetch('/api/search/unlock', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            cache: 'no-store',
+                            redirect: 'error',
+                            body: JSON.stringify({
+                                confirmedCost: UNLOCK_COST, expectedBalance: latestCredits, expectedUser: user.id,
+                                selectedDay, selectedGender, selectedLetter,
+                                names: batch.map(({ name, numerology, suitableDays }) => ({ name, numerology, suitableDays })),
+                            }),
+                        });
+                        const result = await response.json();
+                        if (!response.ok || result.success !== true || result.charged !== UNLOCK_COST) {
+                            return { error: { message: purchaseErrors[result.code] ?? unknownCharge } };
+                        }
+                        historyFailed = result.historyFailed === true;
+                        return { error: null };
+                    } catch {
+                        return { error: { message: unknownCharge } };
+                    }
+                },
             });
             if (!unlock) return;
             const { error, names: availableNames, unlockCount } = unlock;
             if (error) {
-                console.error('deduct_credits error:', error);
+                window.dispatchEvent(new Event('force_credits_update'));
                 await Swal.fire({
-                    title: 'Error',
+                    title: 'ยังไม่สามารถปลดล็อกรายชื่อได้',
                     text: error.message || 'เกิดข้อผิดพลาดในการตัดเครดิต',
                     icon: 'error',
                     background: '#1e293b',
@@ -755,7 +791,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
             }
             window.dispatchEvent(new Event('force_credits_update'));
 
-            if ((latestProfile.tier === 'pro' || latestProfile.tier === 'vvip') && unlockedNames.length > 0) {
+            if (!isCloudflarePreview && (latestProfile.tier === 'pro' || latestProfile.tier === 'vvip') && unlockedNames.length > 0) {
                 try {
                     await supabase.rpc('cleanup_analysis_history_by_tier');
 
@@ -786,10 +822,12 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
             if (!isCurrent()) return;
             await Swal.fire({
                 title: 'โหลดรายชื่อสำเร็จ!',
-                text: `เพิ่มรายชื่ออีก ${unlockCount} ชื่อเรียบร้อยแล้ว`,
+                text: historyFailed
+                    ? `หัก ${UNLOCK_COST} เครดิตแล้ว แต่บันทึกประวัติไม่สำเร็จ กรุณาเก็บรายชื่อที่แสดงไว้`
+                    : `เพิ่มรายชื่ออีก ${unlockCount} ชื่อ ใช้ ${UNLOCK_COST} เครดิต`,
                 icon: 'success',
-                timer: 1500,
-                showConfirmButton: false,
+                timer: historyFailed ? undefined : 1500,
+                showConfirmButton: historyFailed,
                 background: '#1e293b',
                 color: '#fff',
                 customClass: { popup: 'rounded-2xl' }
@@ -1146,7 +1184,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                                                         <div className="rounded-md bg-[#1a1a3e]/10 p-1 md:rounded-lg md:p-1.5">
                                                             <Lock className="w-4 h-4 md:w-5 md:h-5" />
                                                         </div>
-                                                        <span className="text-base font-bold">{t('pages.search.unlock.button')}</span>
+                                                        <span className="text-base font-bold">{t('pages.search.unlock.button').replace('20', String(Math.min(SEARCH_UNLOCK_COUNT, total - visibleCount)))}</span>
                                                         <div className="flex items-center gap-1 rounded-full bg-[#1a1a3e]/10 px-2 py-1 text-[10px] font-bold text-[#1a1a3e] md:text-xs">
                                                             {t('pages.search.unlock.cost')}
                                                         </div>

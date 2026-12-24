@@ -1018,8 +1018,8 @@ const dictionaries: Record<SupportedLanguage, TranslationDict> = {
                     score: '數字總分',
                 },
                 unlock: {
-                    button: '再看 50 個名字',
-                    cost: '使用 5 點數',
+                    button: '再看 20 個名字',
+                    cost: '使用 10 點數',
                 },
                 empty: '沒有符合條件的名字',
                 showingPrefix: '顯示',

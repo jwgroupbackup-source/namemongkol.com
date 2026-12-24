@@ -1,4 +1,4 @@
-// Preview only. Login is the sole permitted POST. Admin access is read-only.
+// The only writes are login and a confirmed name-search purchase.
 import app from 'vinext/server/fetch-handler';
 export * from 'vinext/server/fetch-handler';
 
@@ -19,14 +19,16 @@ function previewResponse(body, status) {
 
 async function dispatch(request, env, ctx, url) {
   const login = url.pathname === '/api/auth/login' && request.method === 'POST';
+  const unlock = url.pathname === '/api/search/unlock' && request.method === 'POST';
+  const allowedPost = login || unlock;
   const callback = url.pathname === '/auth/callback' && request.method === 'GET';
   const adminRead = adminReads.has(url.pathname);
-  if ((!login && !['GET', 'HEAD'].includes(request.method)) || request.headers.has('next-action')) {
-    return previewResponse('Cloudflare preview is read-only', 405);
+  if ((!allowedPost && !['GET', 'HEAD'].includes(request.method)) || request.headers.has('next-action')) {
+    return previewResponse('Action disabled on preview', 405);
   }
-  if (login && (request.headers.get('origin') !== url.origin ||
+  if (allowedPost && (request.headers.get('origin') !== url.origin ||
       !/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? ''))) {
-    return previewResponse('Only same-origin JSON login is allowed', 403);
+    return previewResponse('Only same-origin JSON is allowed', 403);
   }
   let path;
   try {
@@ -38,13 +40,12 @@ async function dispatch(request, env, ctx, url) {
   if (path.includes('\\') || path.includes('..') || path.includes('//') || path.includes('%') || (!callback && !adminRead && restricted.test(path))) {
     return previewResponse('หน้านี้ยังไม่เปิดให้ใช้งานบนเว็บทดลอง', 403);
   }
-  if (!login && !adminRead && /^\/api(\/|$)/i.test(path) && !allowedApi.has(path) && !/^\/api\/public\/name-initials\/[ก-ฮ]$/.test(path)
+  if (!allowedPost && !adminRead && /^\/api(\/|$)/i.test(path) && !allowedApi.has(path) && !/^\/api\/public\/name-initials\/[ก-ฮ]$/.test(path)
       && !/^\/api\/og\/[a-zA-Z0-9ก-๙._-]+\.png$/.test(path)) {
     return previewResponse('API disabled on preview', 403);
   }
   const input = new Request(request);
-  // The auth callback and verified admin routes need Supabase cookies.
-  if (!callback && !adminRead) input.headers.delete('cookie');
+  if (!callback && !adminRead && !unlock) input.headers.delete('cookie');
   input.headers.delete('authorization');
   return app.fetch(input, env, ctx);
 }
@@ -55,8 +56,10 @@ export default {
     const result = await dispatch(request, env, ctx, url);
     const response = new Response(result.body, result);
     const adminRead = adminReads.has(url.pathname);
-    if ((!adminRead && url.pathname !== '/auth/callback') || request.method !== 'GET') response.headers.delete('Set-Cookie');
-    if (adminRead || ['/login', '/login.rsc', '/api/auth/login', '/auth/callback'].includes(url.pathname)) {
+    const sessionRead = request.method === 'GET' && (adminRead || url.pathname === '/auth/callback');
+    const unlock = request.method === 'POST' && url.pathname === '/api/search/unlock';
+    if (!sessionRead && !unlock) response.headers.delete('Set-Cookie');
+    if (adminRead || ['/login', '/login.rsc', '/api/auth/login', '/auth/callback', '/api/search/unlock'].includes(url.pathname)) {
       response.headers.set('Cache-Control', 'private, no-store');
       response.headers.set('Referrer-Policy', 'same-origin');
     }

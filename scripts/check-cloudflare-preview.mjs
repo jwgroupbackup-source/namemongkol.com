@@ -27,7 +27,7 @@ async function check(path, expected = 200, method = 'GET', options = {}) {
   } else {
     assert.equal(result.headers.has('set-cookie'), false);
   }
-  if (/^\/(login|api\/auth\/login|auth\/callback|admin\/(users|settings)|api\/admin\/(users|preview-settings))$/.test(path.split('?')[0])) {
+  if (/^\/(login|api\/auth\/login|api\/search\/unlock|auth\/callback|admin\/(users|settings)|api\/admin\/(users|preview-settings))$/.test(path.split('?')[0])) {
     assert.match(result.headers.get('cache-control') ?? '', /private, no-store/);
   }
   if (path.startsWith('/admin/') && expected === 307) {
@@ -60,6 +60,14 @@ assert.equal(JSON.parse(validation).code, 'VALIDATION_ERROR');
 await check('/api/auth/login', 403, 'POST', { headers: { ...headers, origin: 'https://other.test' } });
 await check('/api/auth/login', 403, 'POST', { headers: { origin: base.origin } });
 await check('/api/auth/login', 405, 'POST', { headers: { ...headers, 'next-action': 'test' } });
+// Never send a valid confirmation or member cookie to a deployed Worker.
+const unlock = '/api/search/unlock';
+await check(unlock, 403);
+await check(unlock, 400, 'POST', { headers, body: '{}' });
+await check(unlock, 403, 'POST', { headers: { ...headers, origin: 'https://other.test' }, body: '{}' });
+await check(unlock, 405, 'POST', { headers: { ...headers, 'next-action': 'test' } });
+await check(unlock, 405, 'PUT');
+await check('/api/search/other', 405, 'POST', { headers });
 for (const path of ['/admin/users', '/admin/settings']) {
   await check(path, 307);
   await check(path, 405, 'POST');

@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextResponse } from 'next/server';
-import { createAuthedClient, requireAdminRead } from '@/lib/adminRead';
+import { requireAdminRead } from '@/lib/adminRead';
+import { createAuthedClient } from '@/lib/sessionClient';
 
 export const dynamic = 'force-dynamic';
 
