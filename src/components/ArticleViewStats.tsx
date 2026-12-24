@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Eye } from 'lucide-react';
+import { trackArticleView } from '@/lib/analytics';
 
 type ArticleViewCounts = Record<string, number>;
 
@@ -12,32 +13,7 @@ type ArticleViewStatsContextValue = {
 
 const ArticleViewStatsContext = createContext<ArticleViewStatsContextValue | null>(null);
 
-function getSessionId() {
-    const existing = getStorageItem('nm_sid');
-    if (existing) return existing;
-
-    const next = `s_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    setStorageItem('nm_sid', next);
-    return next;
-}
-
-function getStorageItem(key: string) {
-    try {
-        return sessionStorage.getItem(key);
-    } catch {
-        return null;
-    }
-}
-
-function setStorageItem(key: string, value: string) {
-    try {
-        sessionStorage.setItem(key, value);
-    } catch {
-        // Some privacy modes disable storage; view counting can continue without dedupe.
-    }
-}
-
-async function fetchArticleViewCounts(slugs: string[]) {
+async function fetchArticleViewCounts(slugs: string[]): Promise<ArticleViewCounts> {
     if (slugs.length === 0) return {};
 
     const params = new URLSearchParams();
@@ -130,51 +106,19 @@ export function ArticleViewTracker({ slug }: { slug: string }) {
     useEffect(() => {
         let mounted = true;
 
-        fetchArticleViewCounts([slug])
-            .then((nextCounts) => {
-                if (mounted) setCounts(nextCounts);
-            })
-            .catch(() => {
-                if (mounted) setCounts({});
-            })
-            .finally(() => {
-                if (mounted) setLoading(false);
-            });
-
-        return () => {
-            mounted = false;
-        };
-    }, [slug]);
-
-    useEffect(() => {
-        const key = `namemongkol:article-viewed:${slug}`;
-        if (getStorageItem(key)) return;
-
-        const payload = {
-            event_name: 'view',
-            button_key: 'articles.detail.view',
-            page_path: `/articles/${slug}`,
-            user_id: null,
-            session_id: getSessionId(),
-            referrer: document.referrer,
-            metadata: { slug },
-        };
-
-        fetch('/api/analytics/ingest', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-            keepalive: true,
-        }).then((response) => {
-            if (!response.ok) return;
-            setStorageItem(key, '1');
-            setCounts((current) => ({
-                ...current,
-                [slug]: (current[slug] ?? 0) + 1,
-            }));
-        }).catch(() => {
-            // View stats must never interrupt reading.
+        const initial = fetchArticleViewCounts([slug]).catch((): ArticleViewCounts => ({}));
+        void initial.then(nextCounts => {
+            if (!mounted) return;
+            setCounts(nextCounts);
+            setLoading(false);
         });
+        // Start both requests in parallel. A slow initial count must not replace
+        // the increment when the write acknowledgement arrives first.
+        void Promise.all([initial, trackArticleView(slug)]).then(([baseline, stored]) => {
+            if (!mounted || !stored || typeof baseline[slug] !== 'number') return;
+            setCounts({ [slug]: baseline[slug] + 1 });
+        });
+        return () => { mounted = false; };
     }, [slug]);
 
     return (

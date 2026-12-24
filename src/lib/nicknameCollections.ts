@@ -2,7 +2,7 @@ import 'server-only';
 import type { Metadata } from 'next';
 import catalog from '@/data/auspiciousNicknames.json';
 import type { AuspiciousNickname, VisibleNickname } from '@/types/auspiciousNickname';
-import { siteUrl } from './seo';
+import { siteUrl, staticOgUrl } from './seo';
 import { NICKNAME_COLLECTION_LINKS, type NicknameCollectionKey } from './nicknameCollectionLinks';
 
 type Entry = { id: string; reason: string };
@@ -99,7 +99,8 @@ function resolveCollection(link: (typeof NICKNAME_COLLECTION_LINKS)[number]) {
         const item: VisibleNickname = { ...source, access: 'free' };
         return { item, reason };
     });
-    return { ...link, ...definition, entries };
+    const shareCardKey = `nicknames-${link.key.replaceAll('/', '-')}`;
+    return { ...link, ...definition, entries, shareCardKey };
 }
 
 // Fail the build on invalid membership instead of publishing an incomplete or newly paid selection.
@@ -110,7 +111,7 @@ export function getNicknameCollection(key: string) { return publishedCollections
 
 export function nicknameCollectionMetadata(collection: NicknameCollection): Metadata {
     const url = siteUrl + collection.path;
-    const image = `${siteUrl}/api/og?${new URLSearchParams({ variant: 'default', title: collection.title, subtitle: `${collection.entries.length} ไอเดียจากชุดชื่อเล่นฟรี` })}`;
+    const image = staticOgUrl(collection.shareCardKey);
     return {
         title: collection.title, description: collection.description,
         alternates: { canonical: url },

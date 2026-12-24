@@ -36,20 +36,38 @@ const ALWAYS_TRACK_KEYWORDS = [
 // ---------------------------------------------------------------------------
 let _sessionId: string | null = null;
 const _recentEvents = new Map<string, number>();
-const _eventQueue: AnalyticsEventPayload[] = [];
+const _eventQueue: QueuedEvent[] = [];
+const _pendingArticleViews = new Map<string, Promise<boolean>>();
 let _flushTimer: ReturnType<typeof setTimeout> | null = null;
 let _flushDeadline = 0;
 let _lifecycleListenersAttached = false;
+let _authListenerAttached = false;
 let _cachedUserId: string | null = null;
 
 interface AnalyticsEventPayload {
-    event_name: 'click';
+    event_name: 'click' | 'view';
     button_key: string;
     page_path: string;
     user_id: string | null;
     session_id: string;
     referrer: string;
     metadata: Record<string, unknown>;
+}
+
+interface QueuedEvent {
+    payload: AnalyticsEventPayload;
+    onStored?: (stored: boolean) => void;
+}
+
+function trackingDisabled(): boolean {
+    if (typeof navigator === 'undefined') return true;
+    const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
+    return nav.doNotTrack === '1' || nav.globalPrivacyControl || isAutomatedAnalyticsAgent(nav.userAgent);
+}
+
+function referralSource() {
+    // Internal searches can contain a name or phone number in the query.
+    return typeof document === 'undefined' ? '' : document.referrer.split(/[?#]/, 1)[0].slice(0, 500);
 }
 
 function getSessionId(): string {
@@ -72,24 +90,45 @@ function getSessionId(): string {
     return 'unknown';
 }
 
-function postAnalyticsBatch(batch: AnalyticsEventPayload[], preferBeacon = false): void {
-    if (batch.length === 0) return;
+function dispatchBatch(batch: QueuedEvent[], preferBeacon = false) {
+    // A rejected article batch must not discard a product click or attach
+    // the article's referrer and metadata to a shop request.
+    const isShop = (item: QueuedEvent) => item.payload.button_key.toLowerCase().startsWith(SHOP_PREFIX);
+    const shop = batch.filter(isShop);
+    if (shop.length) void postAnalyticsBatch(shop, false, true);
+    if (shop.length < batch.length) {
+        void postAnalyticsBatch(shop.length ? batch.filter(item => !isShop(item)) : batch, preferBeacon, false);
+    }
+}
 
-    const body = JSON.stringify({ events: batch.map(event => ({ ...event, user_id: event.user_id ?? _cachedUserId })) });
-    const hasShopClick = batch.some(event => event.button_key.toLowerCase().startsWith(SHOP_PREFIX));
-    // A same-origin Referer could include a name or phone query. Beacons cannot suppress it.
-    if (preferBeacon && !hasShopClick && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function'
-        && navigator.sendBeacon('/api/analytics/ingest', new Blob([body], { type: 'application/json' }))) return;
+async function postAnalyticsBatch(batch: QueuedEvent[], preferBeacon: boolean, shop: boolean): Promise<void> {
+    let stored = false;
+    try {
+        const events = batch.map(({ payload }) => payload.event_name === 'view'
+            ? payload // An article read stays anonymous even after sign-in.
+            : { ...payload, user_id: payload.user_id ?? _cachedUserId });
+        const body = JSON.stringify({ events });
+        const needsAck = batch.some(item => item.onStored);
+        // Beacons cannot suppress the Referer or confirm an article read.
+        if (preferBeacon && !needsAck && typeof navigator.sendBeacon === 'function'
+            && navigator.sendBeacon('/api/analytics/ingest', new Blob([body], { type: 'application/json' }))) return;
 
-    fetch('/api/analytics/ingest', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-        ...(hasShopClick ? { referrerPolicy: 'no-referrer' as const } : {}),
-        keepalive: true,
-    }).catch(() => {
-        // Silently fail — analytics should never block UX
-    });
+        const response = await fetch('/api/analytics/ingest', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body,
+            ...(shop ? { referrerPolicy: 'no-referrer' as const } : {}),
+            keepalive: true,
+        });
+        if (needsAck && response.ok && response.status !== 204) {
+            const result = await response.json();
+            stored = result?.success === true && result.inserted === events.length;
+        }
+    } catch {
+        // A lost response may already have been committed. Never replay this batch.
+    } finally {
+        for (const item of batch) item.onStored?.(stored);
+    }
 }
 
 function flushEvents(): void {
@@ -100,7 +139,7 @@ function flushEvents(): void {
     const batch = _eventQueue.splice(0, MAX_BATCH_SIZE);
     // Auth initialization may wait on a token refresh. Never hold events outside
     // the queue while waiting for it: an OAuth navigation would lose that batch.
-    postAnalyticsBatch(batch);
+    dispatchBatch(batch);
     if (_eventQueue.length > 0) scheduleFlush(CRITICAL_FLUSH_MS);
 }
 
@@ -110,9 +149,7 @@ function flushEventsBestEffort(): void {
     _flushDeadline = 0;
     while (_eventQueue.length > 0) {
         const batch = _eventQueue.splice(0, MAX_BATCH_SIZE);
-        try {
-            postAnalyticsBatch(batch, true);
-        } catch { /* Analytics must never block navigation. */ }
+        dispatchBatch(batch, true);
     }
 }
 
@@ -127,22 +164,63 @@ function scheduleFlush(delay = BATCH_FLUSH_MS): void {
     }, delay);
 }
 
-function ensureLifecycleFlush(): void {
-    if (typeof window === 'undefined' || _lifecycleListenersAttached) return;
-    _lifecycleListenersAttached = true;
-    // Registering delegated clicks at hydration must not load the auth client.
+// Start with the root's deferred session work, or on the first tracked action
+// if that happens sooner. An outbound click must never wait for authentication.
+export function prepareAnalyticsIdentity(): void {
+    if (typeof window === 'undefined' || _authListenerAttached || trackingDisabled()) return;
+    _authListenerAttached = true;
     void import('@/utils/supabase').then(({ supabase }) => {
         supabase.auth.onAuthStateChange((_event, session) => {
             _cachedUserId = session?.user?.id ?? null;
         });
     }).catch(() => { /* Anonymous events still use the tab's session ID. */ });
+}
 
+function ensureLifecycleFlush(): void {
+    if (typeof window === 'undefined' || _lifecycleListenersAttached) return;
+    _lifecycleListenersAttached = true;
     window.addEventListener('pagehide', flushEventsBestEffort);
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'hidden') {
             flushEventsBestEffort();
         }
     });
+}
+
+function enqueue(item: QueuedEvent, delay: number) {
+    ensureLifecycleFlush();
+    _eventQueue.push(item);
+    if (_eventQueue.length >= MAX_BATCH_SIZE) flushEvents();
+    else scheduleFlush(delay);
+}
+
+/** Share the in-flight write across remounts, then deduplicate per tab. */
+export function trackArticleView(slug: string): Promise<boolean> {
+    if (!slug || typeof window === 'undefined' || trackingDisabled()) return Promise.resolve(false);
+    const key = `namemongkol:article-viewed:${slug}`;
+    const pending = _pendingArticleViews.get(key);
+    if (pending) return pending;
+    try {
+        if (sessionStorage.getItem(key)) return Promise.resolve(false);
+    } catch { /* Storage can be unavailable in private browsing. */ }
+
+    const request = new Promise<boolean>(resolve => {
+        enqueue({
+            payload: {
+                event_name: 'view', button_key: 'articles.detail.view', page_path: `/articles/${slug}`,
+                user_id: null, session_id: getSessionId(), referrer: referralSource(),
+                metadata: { slug },
+            },
+            onStored: resolve,
+        }, CRITICAL_FLUSH_MS);
+    }).then(stored => {
+        if (stored) {
+            try { sessionStorage.setItem(key, '1'); } catch { /* Best effort. */ }
+        }
+        return stored;
+    }).catch(() => false).finally(() => _pendingArticleViews.delete(key));
+    _pendingArticleViews.set(key, request);
+    return request;
 }
 
 // ---------------------------------------------------------------------------
@@ -167,13 +245,13 @@ export async function trackEvent(
     options: TrackEventOptions = {},
 ): Promise<void> {
     try {
-        if (typeof navigator !== 'undefined' && isAutomatedAnalyticsAgent(navigator.userAgent)) return;
+        if (trackingDisabled()) return;
         const normalizedKey = buttonKey.toLowerCase();
         // The shop key already identifies the placement and product. Never attach form context.
         const isShop = normalizedKey.startsWith(SHOP_PREFIX);
         const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
         const pagePath = isShop ? pathname : options.pagePath ?? pathname;
-        const referrer = !isShop && typeof document !== 'undefined' ? document.referrer : '';
+        const referrer = isShop ? '' : referralSource();
         const metadata = isShop ? undefined : options.metadata;
         const isWallpaper = normalizedKey.startsWith('wallpapers.');
         const shouldAlwaysTrack = isWallpaper || ALWAYS_TRACK_KEYWORDS.some(keyword => normalizedKey.includes(keyword));
@@ -197,21 +275,14 @@ export async function trackEvent(
             page_path: pagePath,
             user_id: _cachedUserId,
             session_id: getSessionId(),
-            referrer: referrer.slice(0, 500),
+            referrer,
             metadata: isWallpaper
                 ? { ...metadata, tracking_version: 2, client_occurred_at: now }
                 : metadata ?? {},
         } satisfies AnalyticsEventPayload;
 
-        ensureLifecycleFlush();
-        _eventQueue.push(payload);
-
-        if (_eventQueue.length >= MAX_BATCH_SIZE) {
-            void flushEvents();
-            return;
-        }
-
-        scheduleFlush(shouldAlwaysTrack ? CRITICAL_FLUSH_MS : BATCH_FLUSH_MS);
+        prepareAnalyticsIdentity();
+        enqueue({ payload }, isShop ? 0 : shouldAlwaysTrack ? CRITICAL_FLUSH_MS : BATCH_FLUSH_MS);
     } catch {
         // Silently fail
     }
@@ -224,7 +295,7 @@ let _listenerAttached = false;
 
 export function attachAutoCapture(): void {
     if (typeof window === 'undefined' || _listenerAttached) return;
-    if (isAutomatedAnalyticsAgent(navigator.userAgent)) return;
+    if (trackingDisabled()) return;
     _listenerAttached = true;
 
     function handleClick(e: MouseEvent) {

@@ -13,7 +13,7 @@ import { analyzeName, type NameAnalysisResult } from '@/utils/nameAnalysis';
 import { buildPublicNameCatalog, selectPublicNameCandidates } from '@/lib/publicNameCatalog';
 import { mergePublicChoNames } from '@/lib/publicChoNameAdditions';
 import { selectSeededRandomItems } from '@/lib/randomizedNameSelection';
-import { prepareReviewedNames, editorialNameKeys } from '@/lib/reviewedNames';
+import { groupReviewedNames, prepareReviewedNames } from '@/lib/reviewedNames';
 import { getWithdrawnNames, nameKey } from './nameVisibility';
 
 const PAGE_SIZE_DEFAULT = 30;
@@ -437,9 +437,9 @@ const fetchPublicNamesDataset = cache(async () => {
 // Database rows remain in bounded Next cache entries. Share the prepared catalog in
 // memory for up to an hour. Check the small generation token on every request,
 // including on already warm workers, before serving a prepared catalog.
-type ReviewedSnapshot = LoadedPublicNames & { discovery?: PublicNameRecord[] };
+type ReviewedSnapshot = LoadedPublicNames & { groups?: ReturnType<typeof groupReviewedNames> };
 let reviewedDataset: { generation: string; expires: number; promise: Promise<ReviewedSnapshot> } | undefined;
-export const fetchReviewedNamesDataset = cache(async (discoveryOnly: boolean) => {
+const getReviewedSnapshot = cache(async () => {
     const generation = await getPublicNamesGeneration();
     if (!reviewedDataset || reviewedDataset.generation !== generation.id || reviewedDataset.expires <= Date.now()) {
         const promise = fetchPublicNamesWithSource(true).then(({ allNames, dataSource }) => ({ allNames: prepareReviewedNames(allNames), dataSource }));
@@ -449,13 +449,22 @@ export const fetchReviewedNamesDataset = cache(async (discoveryOnly: boolean) =>
             () => { if (reviewedDataset?.promise === promise) reviewedDataset = undefined; },
         );
     }
-    const snapshot = await reviewedDataset.promise;
-    let allNames = snapshot.allNames;
-    if (discoveryOnly) {
-        snapshot.discovery ??= allNames.filter(item =>
-            item.gender === 'neutral' && !editorialNameKeys.has(item.name.normalize('NFC').trim().toLowerCase()));
-        allNames = snapshot.discovery;
-    }
+    return reviewedDataset.promise;
+});
+
+function groupsFor(snapshot: ReviewedSnapshot) {
+    return snapshot.groups ??= groupReviewedNames(snapshot.allNames);
+}
+
+// Editorial lists use the published order and need no search facets or sorting.
+export async function fetchEditorialNames(gender?: 'boys' | 'girls', day?: DayKey): Promise<readonly PublicNameRecord[]> {
+    const items = groupsFor(await getReviewedSnapshot())[gender ?? 'all'];
+    return day ? items.filter(item => item.suitableDays.includes(day)) : items;
+}
+
+export const fetchReviewedNamesDataset = cache(async (discoveryOnly: boolean) => {
+    const snapshot = await getReviewedSnapshot();
+    const allNames = discoveryOnly ? groupsFor(snapshot).discovery : snapshot.allNames;
     return { allNames, dataSource: snapshot.dataSource, catalog: catalogFor(allNames) };
 });
 

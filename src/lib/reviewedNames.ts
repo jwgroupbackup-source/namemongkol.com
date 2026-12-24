@@ -15,6 +15,28 @@ const curated = new Map(
     ]),
 );
 export const editorialNameKeys = new Set(curated.keys());
+const boyKeys = new Set(boyNamesCurated.map(item => reviewedNameKey(item.name)));
+const girlKeys = new Set(girlNamesCurated.map(item => reviewedNameKey(item.name)));
+
+// Keep the reviewed order. A name can belong to both curated lists regardless
+// of its database gender, but it must never appear again in discovery.
+export function groupReviewedNames(records: readonly PublicNameRecord[]) {
+    const all: PublicNameRecord[] = [];
+    const boys: PublicNameRecord[] = [];
+    const girls: PublicNameRecord[] = [];
+    const discovery: PublicNameRecord[] = [];
+    for (const item of records) {
+        const key = reviewedNameKey(item.name);
+        if (editorialNameKeys.has(key)) {
+            all.push(item);
+            if (boyKeys.has(key)) boys.push(item);
+            if (girlKeys.has(key)) girls.push(item);
+        } else if (item.gender === 'neutral') {
+            discovery.push(item);
+        }
+    }
+    return { all, boys, girls, discovery };
+}
 
 export function prepareReviewedNames(
     records: readonly PublicNameRecord[],
