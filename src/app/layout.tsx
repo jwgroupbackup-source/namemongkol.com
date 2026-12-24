@@ -195,8 +195,11 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { gtmId, tiktokPixelId, facebookPixelId } = await getSettings();
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+  const isProduction = process.env.NODE_ENV === 'production' && !isPreview;
+  const { gtmId, tiktokPixelId, facebookPixelId } = isPreview
+    ? { gtmId: '', tiktokPixelId: '', facebookPixelId: '' }
+    : await getSettings();
 
   return (
     <html lang="th" suppressHydrationWarning>
@@ -217,7 +220,11 @@ export default async function RootLayout({
           disableTransitionOnChange
         >
           <LanguageProvider>
-            <Suspense fallback={null}><PageViewTracker /></Suspense>
+            {isPreview ? (
+              <aside className="bg-amber-100 px-3 py-2 text-center text-sm text-amber-950" role="status">
+                เว็บทดลอง Cloudflare · ดูข้อมูลได้เท่านั้น ปิดการเข้าสู่ระบบและการใช้เครดิต
+              </aside>
+            ) : <Suspense fallback={null}><PageViewTracker /></Suspense>}
             {isProduction ? <GoogleTagManager gtmId={gtmId} /> : null}
 
             {isProduction && facebookPixelId && (
