@@ -87,14 +87,14 @@ export function DeferredRootClientFeatures({ isProduction }: DeferredRootClientF
 
     return (
         <>
-            <AnalyticsProvider trackLanding={canLoad} />
+            {process.env.NEXT_PUBLIC_CF_PREVIEW !== '1' && <AnalyticsProvider trackLanding={canLoad} />}
             {canLoad && (
                 <>
                     <ScrollToTop />
                     <CookieConsentWrapper />
                     <FloatingContactFAB />
                     {isProduction ? <Analytics /> : null}
-                    <MemberActivityTracker user={user} />
+                    {process.env.NEXT_PUBLIC_CF_PREVIEW !== '1' && <MemberActivityTracker user={user} />}
                     <WelcomeCreditModal user={user} />
                 </>
             )}

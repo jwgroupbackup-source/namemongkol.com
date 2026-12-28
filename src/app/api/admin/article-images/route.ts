@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { requireAdminRead } from '@/lib/adminRead';
+
+declare const __CF_ARTICLE_IMAGES__: string[];
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -34,6 +37,15 @@ async function collectImagePaths(directoryPath: string, relativePath = ''): Prom
 
 export async function GET() {
     try {
+        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+            const { denied } = await requireAdminRead();
+            if (denied) return denied;
+            const headers = { 'Cache-Control': 'private, no-store' };
+            if (typeof __CF_ARTICLE_IMAGES__ === 'undefined') {
+                return NextResponse.json({ success: false }, { status: 503, headers });
+            }
+            return NextResponse.json({ success: true, images: __CF_ARTICLE_IMAGES__ }, { headers });
+        }
         const imagesRootDirectory = path.join(process.cwd(), 'public', 'images', 'articles');
 
         try {

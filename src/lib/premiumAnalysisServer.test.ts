@@ -28,6 +28,15 @@ const requestId = '10000000-0000-4000-8000-000000000001';
 const request = (body: unknown = { requestId, input }) => new Request('https://example.test/api/premium-analysis', { method: 'POST', body: JSON.stringify(body) });
 const result = [{ name: 'ชื่อทดสอบ', grade: 'A', totalScore: 54, meaning: 'ทดสอบ', notes: [] }];
 describe('atomic premium analysis delivery', () => {
+    it('refuses preview debits for an unmarked user before reading privileged data', async () => {
+        vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
+        try {
+            const req = request();
+            req.headers.set('X-NM-Account', 'owner');
+            expect((await runPremiumAnalysis(req)).status).toBe(403);
+            expect(mocks.rpc).not.toHaveBeenCalled();
+        } finally { vi.unstubAllEnvs(); }
+    });
     it('rejects a changed preview account before accessing any privileged data', async () => {
         vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
         try {

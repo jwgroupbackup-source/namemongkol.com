@@ -3,6 +3,7 @@ import { meaningDiscoverySeeds } from '@/data/meaningDiscovery';
 import { premiumSearchTitle } from '@/data/premiumSearchSeo';
 import { DAY_META, ZODIAC_META, dayWallpaperHeading } from '@/data/wallpaperPageMetadata';
 import { REVIEWED_DAY_WALLPAPERS } from '@/data/wallpaperDayContent';
+import { getPublishedNicknameCollections } from '@/lib/nicknameCollections';
 import { socialImageResponse } from '@/lib/socialImageResponse';
 
 // A closed set of public images generated once per build. Never add arbitrary
@@ -38,8 +39,14 @@ const cards = new Map<string, Record<string, string>>([
     ['terms.png', { title: 'ข้อตกลงและเงื่อนไข', subtitle: 'Terms of Service', tag: 'Legal' }],
     ['register.png', { title: 'สมัครสมาชิก', subtitle: 'รับเครดิตฟรี ทันที', tag: 'Register' }],
     ['login.png', { title: 'เข้าสู่ระบบ', subtitle: 'สมาชิก NameMongkol', tag: 'Login' }],
+    ['history.png', { variant: 'default', title: 'ประวัติการใช้งาน', subtitle: 'ย้อนดูผลวิเคราะห์และรายการทั้งหมดของคุณ', tag: 'History' }],
     ['topup.png', { title: 'เติมเครดิต', subtitle: 'ใช้งานบริการพรีเมียม', tag: 'Top-up' }],
 ]);
+for (const collection of getPublishedNicknameCollections()) {
+    cards.set(`${collection.shareCardKey}.png`, {
+        variant: 'default', title: collection.title, subtitle: `${collection.entries.length} ไอเดียจากชุดชื่อเล่นฟรี`,
+    });
+}
 for (const day of Object.keys(DAY_META)) {
     const content = REVIEWED_DAY_WALLPAPERS[day];
     cards.set(`wallpapers-day-${day}.png`, {

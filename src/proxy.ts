@@ -149,6 +149,12 @@ export async function proxy(request: NextRequest) {
         if (!user) {
             return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
         }
+        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+            const { data, error } = await supabase.from('user_profiles').select('role').eq('id', user.id).single();
+            if (error || data?.role !== 'admin') {
+                return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } });
+            }
+        }
     }
 
     // 2. Protected User Routes

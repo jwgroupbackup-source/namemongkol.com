@@ -47,6 +47,9 @@ export async function POST(request: Request) {
                     parsed.data.day,
                 ),
             });
+        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+            return reportFailure(403, 'เว็บทดลองเปิดให้เปรียบเทียบฟรี 2–3 ชื่อเท่านั้น ไม่มีการหักเครดิต');
+        }
         const { client, user } = await reportAuth();
         if (!user || user.is_anonymous)
             return reportFailure(

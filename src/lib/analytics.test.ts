@@ -22,10 +22,129 @@ function sentEvents() {
     return vi.mocked(fetch).mock.calls.flatMap(([, options]) => JSON.parse(String(options?.body)).events);
 }
 
+it('batches an organic visit and its anonymous read once, and only marks the slug on acknowledgement', async () => {
+    const { trackArticleView, trackEvent } = await import('./analytics');
+    const key = 'namemongkol:article-viewed:abc';
+    const storage = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+        getItem: (name: string) => storage.get(name),
+        setItem: (name: string, value: string) => storage.set(name, value),
+    });
+    window.location.pathname = '/articles/abc';
+    let acknowledge!: (res: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise(resolve => { acknowledge = resolve; }));
+    const read = trackArticleView('abc');
+    await trackEvent('funnel.organic_landing', { metadata: { landingPath: '/articles/abc' } });
+    await vi.dynamicImportSettled();
+    auth.onAuthStateChange.mock.calls[0][0]('SIGNED_IN', { user: { id: 'member-a' } });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(sentEvents()).toEqual([
+        expect.objectContaining({ event_name: 'view', user_id: null, button_key: 'articles.detail.view',
+            metadata: { slug: 'abc' }, page_path: '/articles/abc', session_id: storage.get('nm_sid') }),
+        expect.objectContaining({ event_name: 'click', user_id: 'member-a', button_key: 'funnel.organic_landing',
+            page_path: '/articles/abc', session_id: storage.get('nm_sid') }),
+    ]);
+    expect(storage.has(key)).toBe(false);
+    expect(trackArticleView('abc')).toBe(read);
+    acknowledge(Response.json({ success: true, inserted: 2 }));
+    await expect(read).resolves.toBe(true);
+    expect(storage.get(key)).toBe('1');
+    await expect(trackArticleView('abc')).resolves.toBe(false);
+    await vi.runAllTimersAsync();
+    expect(fetch).toHaveBeenCalledOnce();
+});
+
+it('flushes a pending read once on early exit with an acknowledged keepalive, without loading auth', async () => {
+    const { trackArticleView } = await import('./analytics');
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ success: true, inserted: 1 }));
+    vi.mocked(navigator.sendBeacon).mockReturnValue(true);
+    const read = trackArticleView('early');
+    expect(trackArticleView('early')).toBe(read);
+    listeners.get('pagehide')!();
+    await expect(read).resolves.toBe(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledWith('/api/analytics/ingest', expect.objectContaining({ keepalive: true }));
+    expect(navigator.sendBeacon).not.toHaveBeenCalled();
+    expect(auth.onAuthStateChange).not.toHaveBeenCalled();
+});
+
+it.each([
+    new Response(null, { status: 204 }), new Response('gateway', { status: 502 }),
+    new Response('invalid response'), Response.json({ success: true, inserted: 0 }),
+    new Error('Lost response'),
+])('does not mark an unconfirmed read or automatically replay a failed batch (%#)', async result => {
+    const { trackArticleView } = await import('./analytics');
+    if (result instanceof Error) vi.mocked(fetch).mockRejectedValueOnce(result);
+    else vi.mocked(fetch).mockResolvedValueOnce(result);
+    const first = trackArticleView('retry');
+    await vi.advanceTimersByTimeAsync(12000);
+    await expect(first).resolves.toBe(false);
+    expect(sessionStorage.setItem).not.toHaveBeenCalledWith('namemongkol:article-viewed:retry', '1');
+    expect(fetch).toHaveBeenCalledOnce();
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ success: true, inserted: 1 }));
+    const revisit = trackArticleView('retry');
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(revisit).resolves.toBe(true);
+});
+
+it.each([{ doNotTrack: '1' }, { globalPrivacyControl: true }, { userAgent: 'Googlebot' }])(
+    'respects privacy and crawler exclusions before queueing an article landing (%#)', async prefs => {
+        vi.stubGlobal('navigator', prefs);
+        const { trackArticleView, trackEvent } = await import('./analytics');
+        await expect(trackArticleView('private')).resolves.toBe(false);
+        await trackEvent('funnel.organic_landing');
+        await vi.advanceTimersByTimeAsync(2000);
+        expect(fetch).not.toHaveBeenCalled();
+        expect(sessionStorage.setItem).not.toHaveBeenCalled();
+        expect(auth.onAuthStateChange).not.toHaveBeenCalled();
+    });
+
+it('dispatches a Shopee click independently of the article timer, referrer and insert result', async () => {
+    const { trackEvent, trackArticleView } = await import('./analytics');
+    vi.stubGlobal('document', { referrer: 'https://example.com/search?phone=private', addEventListener: vi.fn() });
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ success: true, inserted: 1 }))
+        .mockResolvedValueOnce(new Response('Rejected', { status: 400 }));
+    const view = trackArticleView('quick');
+    await trackEvent('funnel.shop.home.20475868239.outbound');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch).toHaveBeenCalledWith('/api/analytics/ingest', expect.objectContaining({
+        keepalive: true, referrerPolicy: 'no-referrer',
+    }));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const shopBody = String(vi.mocked(fetch).mock.calls[0][1]?.body);
+    expect(JSON.parse(shopBody).events).toEqual([expect.objectContaining({
+        button_key: 'funnel.shop.home.20475868239.outbound', referrer: '', metadata: {},
+    })]);
+    expect(shopBody).not.toContain('example.com');
+    expect(sentEvents()[1].referrer).toBe('https://example.com/search');
+    await expect(view).resolves.toBe(false);
+});
+
+it('uses the deferred session for the first immediate product click and follows account changes', async () => {
+    const { prepareAnalyticsIdentity, trackEvent } = await import('./analytics');
+    prepareAnalyticsIdentity();
+    await vi.dynamicImportSettled();
+    const update = auth.onAuthStateChange.mock.calls[0][0];
+    update('INITIAL_SESSION', { user: { id: 'member-a' } });
+    await trackEvent('funnel.shop.catalog.1.outbound');
+    await vi.advanceTimersByTimeAsync(0);
+    update('SIGNED_OUT', null);
+    await trackEvent('funnel.shop.catalog.2.outbound');
+    await vi.advanceTimersByTimeAsync(0);
+    update('SIGNED_IN', { user: { id: 'member-b' } });
+    await trackEvent('funnel.shop.catalog.3.outbound');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(auth.onAuthStateChange).toHaveBeenCalledOnce();
+    expect(sentEvents().map(event => event.user_id)).toEqual(['member-a', null, 'member-b']);
+});
+
 it('skips crawler events before registering listeners, reading storage, or loading auth', async () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (compatible; meta-webindexer/1.1)' });
-    const { attachAutoCapture, trackEvent } = await import('./analytics');
+    const { attachAutoCapture, prepareAnalyticsIdentity, trackEvent } = await import('./analytics');
     attachAutoCapture();
+    prepareAnalyticsIdentity();
     await trackEvent('funnel.organic_landing');
     await trackEvent('funnel.shop.home.20475868239.outbound');
     await vi.advanceTimersByTimeAsync(12_000);
@@ -101,26 +220,27 @@ it('keeps placement and product clicks distinct without collecting search or ana
     })));
 });
 
-it('flushes a shop batch once on navigation without a Referer while retaining non-shop attribution', async () => {
+it('flushes shop clicks without a Referer and keeps organic attribution in its own request', async () => {
     const { trackEvent } = await import('./analytics');
     vi.mocked(navigator.sendBeacon).mockReturnValue(true);
     await trackEvent('funnel.shop.phone.open');
     await trackEvent('funnel.organic_landing', { pagePath: '/search', metadata: { landingPath: '/search' } });
     listeners.get('pagehide')!();
     await vi.advanceTimersByTimeAsync(1000);
-    expect(navigator.sendBeacon).not.toHaveBeenCalled();
+    expect(navigator.sendBeacon).toHaveBeenCalledOnce();
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith('/api/analytics/ingest', expect.objectContaining({
         keepalive: true, referrerPolicy: 'no-referrer',
     }));
-    expect(sentEvents()).toEqual([
-        expect.objectContaining({ button_key: 'funnel.shop.phone.open', referrer: '' }),
+    expect(sentEvents()).toEqual([expect.objectContaining({ button_key: 'funnel.shop.phone.open', referrer: '' })]);
+    const beacon = vi.mocked(navigator.sendBeacon).mock.calls[0][1] as Blob;
+    expect(JSON.parse(await beacon.text()).events).toEqual([
         expect.objectContaining({ page_path: '/search', referrer: 'https://www.google.com/', metadata: { landingPath: '/search' } }),
     ]);
 
     await trackEvent('wallpapers.page.view');
     listeners.get('pagehide')!();
-    expect(navigator.sendBeacon).toHaveBeenCalledTimes(1);
+    expect(navigator.sendBeacon).toHaveBeenCalledTimes(2);
     expect(fetch).toHaveBeenCalledTimes(1);
 });
 

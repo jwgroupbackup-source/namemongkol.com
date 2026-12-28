@@ -237,6 +237,8 @@ function EditorPanel({
     );
 }
 
+const readOnlyPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+
 export default function AdminPremiumNamesPage() {
     const [records, setRecords] = useState<PremiumAdminRecord[]>([]);
     const [count, setCount] = useState(0);
@@ -426,12 +428,12 @@ export default function AdminPremiumNamesPage() {
                         {isExporting ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
                         {isExporting ? 'กำลังสร้าง CSV...' : 'ดาวน์โหลด CSV'}
                     </button>
-                    <button type="button" onClick={() => setShowImport((current) => !current)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-amber-500/40 px-4 text-sm font-bold text-amber-300 transition-colors hover:bg-amber-500/10 focus:outline-none focus:ring-2 focus:ring-amber-400">
+                    {!readOnlyPreview && <><button type="button" onClick={() => setShowImport((current) => !current)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-amber-500/40 px-4 text-sm font-bold text-amber-300 transition-colors hover:bg-amber-500/10 focus:outline-none focus:ring-2 focus:ring-amber-400">
                         <FileUp className="h-4 w-4" /> นำเข้าหลายชื่อ
                     </button>
                     <button type="button" onClick={() => setEditor(createEditor())} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-amber-500 px-4 text-sm font-bold text-slate-950 transition-colors hover:bg-amber-400 focus:outline-none focus:ring-2 focus:ring-amber-300">
                         <Plus className="h-4 w-4" /> เพิ่มชื่อ
-                    </button>
+                    </button></>}
                 </div>
             </header>
 
@@ -525,10 +527,10 @@ export default function AdminPremiumNamesPage() {
                                                 </span>
                                             </td>
                                             <td className="px-4 py-4">
-                                                <div className="flex justify-end gap-2">
+                                                {!readOnlyPreview && <div className="flex justify-end gap-2">
                                                     <button type="button" onClick={() => setEditor(createEditor(record))} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-slate-600 px-3 text-xs font-bold text-slate-200 hover:border-amber-400 hover:text-amber-300"><Pencil className="h-3.5 w-3.5" />แก้ไข</button>
                                                     <button type="button" onClick={() => void removeRecord(record)} disabled={saving} aria-label={`นำ ${record.name} ออกจาก Premium`} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-600 text-rose-400 hover:border-rose-400 hover:bg-rose-500/10 disabled:opacity-50"><Trash2 className="h-4 w-4" /></button>
-                                                </div>
+                                                </div>}
                                             </td>
                                         </tr>
                                     ))}
@@ -547,10 +549,10 @@ export default function AdminPremiumNamesPage() {
                                         <div><dt className="mb-1 flex items-center gap-2 text-xs font-bold text-slate-500">คำอ่าน <StatusBadge status={record.pronunciationStatus} /></dt><dd><DraftValue published={record.pronunciation} draft={record.pronunciationDraft} emptyLabel="ยังไม่มีคำอ่าน" /></dd></div>
                                         <div><dt className="mb-1 flex items-center gap-2 text-xs font-bold text-slate-500">ความหมาย <StatusBadge status={record.meaningStatus} /></dt><dd><DraftValue published={record.meaning} draft={record.meaningDraft} emptyLabel="ยังไม่มีความหมาย" /></dd></div>
                                     </dl>
-                                    <div className="mt-4 flex gap-2">
+                                    {!readOnlyPreview && <div className="mt-4 flex gap-2">
                                         <button type="button" onClick={() => setEditor(createEditor(record))} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-slate-600 text-sm font-bold text-slate-200 hover:border-amber-400 hover:text-amber-300"><Pencil className="h-4 w-4" />แก้ไข</button>
                                         <button type="button" onClick={() => void removeRecord(record)} disabled={saving} className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg border border-rose-500/30 text-sm font-bold text-rose-300 hover:bg-rose-500/10 disabled:opacity-50"><Trash2 className="h-4 w-4" />นำออก</button>
-                                    </div>
+                                    </div>}
                                 </article>
                             ))}
                         </div>

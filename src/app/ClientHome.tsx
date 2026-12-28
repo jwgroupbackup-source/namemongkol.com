@@ -239,7 +239,12 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
         const requestId = ++analysisRequestIdRef.current;
         setLoading(true);
 
-        const nirunPromise = checkNirunName(inputName).catch(() => false);
+        const nirunPromise = (process.env.NEXT_PUBLIC_CF_PREVIEW === '1'
+            ? fetch('/api/public/check-nirun', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: inputName }), credentials: 'omit',
+            }).then(async response => response.ok && (await response.json()).match === true)
+            : checkNirunName(inputName)).catch(() => false);
 
         const nameScore = calculateScore(inputName);
         const surnameScore = calculateScore(inputSurname);
@@ -291,7 +296,7 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
             });
         });
 
-        if (!user) return;
+        if (!user || process.env.NEXT_PUBLIC_CF_PREVIEW === '1') return;
 
         // Auto-save only for signed-in users. Guests see the preview first, then can sign up to save/unlock.
         const sourceParams = new URLSearchParams(window.location.search);

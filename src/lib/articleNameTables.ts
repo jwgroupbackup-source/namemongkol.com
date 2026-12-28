@@ -30,14 +30,26 @@ export function enhanceNameArticleTables(html: string, slug: string, meanings: r
     const result = { html, day, groups: [] as ArticleNameGroup[], total: 0, unique: 0, suitable: 0 };
     if (!(NAME_TABLE_ARTICLES as readonly string[]).includes(slug)) return result;
     const links = new Map(meanings.map(entry => [entry.name, entry]));
-    const unique = new Set<string>();
+    // Only reuse name-derived data for this render. Duplicate rows can have
+    // different meanings, pronunciations and group membership.
+    const daysByName = new Map<string, ReturnType<typeof getSuitableThaksaDays>>();
     const labels = day === 'sunday' ? sundayGroups : groups;
+    const sections = html.matchAll(/<(?:div|section)\s+id="([^"]+)"/g);
+    let nextSection = sections.next();
+    let currentSection: string | undefined;
     result.html = html.replace(/<table\b[\s\S]*?<\/table>/g, (table, offset: number) => {
         const headers = [...table.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map(match => textFromCell(match[1]));
         const nameIndex = headers.findIndex(value => /^ชื่อ(?:จริง| \(Thai\))?$/.test(value));
         const readingIndex = headers.indexOf('คำอ่าน');
-        if (nameIndex < 0 || !headers.includes('ความหมาย')) return table;
-        const section = [...html.slice(0, offset).matchAll(/<(?:div|section)\s+id="([^"]+)"/g)].at(-1)?.[1];
+        const meaningIndex = headers.indexOf('ความหมาย');
+        if (nameIndex < 0 || meaningIndex < 0) return table;
+        // Tables arrive in source order. Advance once through the section IDs
+        // instead of rescanning the entire preceding article for each table.
+        while (!nextSection.done && nextSection.value.index < offset) {
+            currentSection = nextSection.value[1];
+            nextSection = sections.next();
+        }
+        const section = currentSection;
         if (!section || !Object.hasOwn(labels, section)) return table;
         let count = 0;
         const enhanced = table.replace(/<tr\b([^>]*)>([\s\S]*?)<\/tr>/g, (row, attrs: string, body: string) => {
@@ -45,15 +57,18 @@ export function enhanceNameArticleTables(html: string, slug: string, meanings: r
             if (!cells.length) return row;
             const name = textFromCell(cells[nameIndex]?.[2] ?? '').normalize('NFC');
             if (!name) return row;
-            count++; result.total++; unique.add(name);
-            const suitableDays = getSuitableThaksaDays(name);
+            count++; result.total++;
+            let suitableDays = daysByName.get(name);
+            if (!suitableDays) {
+                suitableDays = getSuitableThaksaDays(name);
+                daysByName.set(name, suitableDays);
+            }
             const suitable = !day || suitableDays.includes(day);
             if (suitable) result.suitable++;
             const entry = links.get(name);
             // Sunday readings and glosses describe the specific compounds in
             // this article. A catalog entry may link to a different reading.
-            const sourceMeaning = textFromCell(cells[headers.indexOf('ความหมาย')]?.[2] ?? '');
-            const meaning = day === 'sunday' ? sourceMeaning : entry?.meaning || sourceMeaning;
+            const meaning = (day !== 'sunday' && entry?.meaning) || textFromCell(cells[meaningIndex]?.[2] ?? '');
             const reading = day === 'sunday' ? textFromCell(cells[readingIndex]?.[2] ?? '') : entry?.pronunciation || '';
             const content = cells.map((cell, index) => {
                 let value = cell[2];
@@ -72,7 +87,7 @@ export function enhanceNameArticleTables(html: string, slug: string, meanings: r
         result.groups.push({ id: section, label: labels[section], count });
         return enhanced.replace('<table', `<table data-name-table="${section}"`).replace('วันเกิดที่เหมาะ', 'วันเกิดตามตัวกรองระบบ');
     });
-    result.unique = unique.size;
+    result.unique = daysByName.size;
     result.html = result.html.replace(/<(?:div|section)\s+id="([^"]+)"/g, (tag, id: string) =>
         result.groups.some(group => group.id === id) ? `${tag} data-name-section` : tag);
     return result;

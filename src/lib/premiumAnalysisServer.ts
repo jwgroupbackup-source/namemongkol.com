@@ -31,6 +31,9 @@ export async function runPremiumAnalysis(request: Request) {
         if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && request.headers.get('x-nm-account') !== user.id) {
             return reportFailure(409, 'บัญชีที่เข้าสู่ระบบเปลี่ยนไป กรุณาตรวจสอบบัญชีแล้วยืนยันอีกครั้ง');
         }
+        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && user.app_metadata?.nm_preview_tester !== true) {
+            return reportFailure(403, 'เว็บทดลองหักเครดิตได้เฉพาะบัญชีทดสอบ');
+        }
         let body: unknown;
         try {
             const raw = await request.text();

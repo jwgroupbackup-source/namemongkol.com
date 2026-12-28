@@ -15,6 +15,8 @@ interface PricingTier {
     color: string;
 }
 
+const readOnlyPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+
 export default function AdminPricingPage() {
     const [tiers, setTiers] = useState<PricingTier[]>([]);
     const [loading, setLoading] = useState(true);
@@ -172,13 +174,13 @@ export default function AdminPricingPage() {
                         </h1>
                         <p className="text-slate-400 text-sm">ตั้งค่าราคาและเครดิตสำหรับการเติมเงิน</p>
                     </div>
-                    <button
+                    {!readOnlyPreview && <button
                         onClick={() => handleOpenModal()}
                         className="flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl transition-all shadow-lg shadow-emerald-900/20 active:scale-95"
                     >
                         <Plus size={20} />
                         เพิ่มแพ็กเกจใหม่
-                    </button>
+                    </button>}
                 </header>
 
                 {/* Table */}
@@ -223,7 +225,7 @@ export default function AdminPricingPage() {
                                             )}
                                         </td>
                                         <td className="px-6 py-4 text-center">
-                                            <div className="flex justify-center gap-2">
+                                            {!readOnlyPreview && <div className="flex justify-center gap-2">
                                                 <button
                                                     onClick={() => handleOpenModal(tier)}
                                                     className="p-2 text-slate-400 hover:text-white hover:bg-slate-700 rounded-lg transition-all"
@@ -236,7 +238,7 @@ export default function AdminPricingPage() {
                                                 >
                                                     <Trash2 size={16} />
                                                 </button>
-                                            </div>
+                                            </div>}
                                         </td>
                                     </tr>
                                 ))}

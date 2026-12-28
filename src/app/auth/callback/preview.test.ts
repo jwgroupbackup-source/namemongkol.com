@@ -47,7 +47,7 @@ it('uses the exact allowlisted callback and keeps the PKCE session on the previe
     expect(jar.get('sb-preview-auth-token')).toBeTruthy();
 });
 
-it.each(['//other.test', '/admin', '/topup', '/a/..//other.test'])('rejects preview destinations like %s', async next => {
+it.each(['//other.test', '/admin/slips', '/topup', '/a/..//other.test'])('rejects preview destinations like %s', async next => {
     vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
     jar.set(previewReturnCookie, next);
     const result = await GET(new Request('https://preview.test/auth/callback?error=cancelled'));

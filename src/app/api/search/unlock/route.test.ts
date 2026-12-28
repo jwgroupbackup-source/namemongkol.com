@@ -27,7 +27,7 @@ function post(body = {}, requestOrigin = origin) {
 beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
     vi.resetAllMocks();
-    db.getUser.mockResolvedValue({ data: { user: { id: expectedUser } } });
+    db.getUser.mockResolvedValue({ data: { user: { id: expectedUser, app_metadata: { nm_preview_tester: true } } } });
     db.from.mockReturnValue(db);
     db.select.mockReturnValue(db);
     db.eq.mockReturnValue(db);
@@ -57,6 +57,12 @@ it('requires the confirmed account, active credits, same origin and preview envi
     expect((await post()).status).toBe(401);
     vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '0');
     expect((await post()).status).toBe(404);
+    expect(db.rpc).not.toHaveBeenCalled();
+});
+
+it('does not charge an ordinary account, even with user-editable test metadata', async () => {
+    db.getUser.mockResolvedValue({ data: { user: { id: expectedUser, user_metadata: { nm_preview_tester: true } } } });
+    expect((await post()).status).toBe(403);
     expect(db.rpc).not.toHaveBeenCalled();
 });
 

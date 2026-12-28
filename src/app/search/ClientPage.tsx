@@ -257,6 +257,7 @@ export function NameRow({ name, englishName, englishNameStatus, englishNameSourc
 const isCloudflarePreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 const unknownCharge = 'ยังยืนยันการหักเครดิตไม่ได้ กรุณาตรวจสอบยอดเครดิตก่อนทำรายการอีกครั้ง';
 const purchaseErrors: Record<string, string> = {
+    TEST_ACCOUNT_REQUIRED: 'เว็บทดลองหักเครดิตได้เฉพาะบัญชีทดสอบ ไม่มีการหักเครดิตจากบัญชีนี้',
     SESSION_CHANGED: 'บัญชีเข้าสู่ระบบเปลี่ยนไป กรุณาเข้าสู่ระบบอีกครั้ง',
     PROFILE_UNAVAILABLE: 'ตรวจสอบยอดเครดิตไม่ได้ กรุณาลองใหม่อีกครั้ง',
     BALANCE_CHANGED: 'ยอดเครดิตเปลี่ยนไป กรุณาตรวจสอบยอดและยืนยันใหม่',

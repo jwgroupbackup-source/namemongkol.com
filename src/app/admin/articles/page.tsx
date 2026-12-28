@@ -3,6 +3,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/utils/supabase';
+import { readPreviewContent } from '@/lib/previewContent';
 
 import { Loader2, Plus, Edit, Trash2, Save, X, Search, Image as ImageIcon, Eye, RefreshCw } from 'lucide-react';
 import Image from 'next/image';
@@ -28,6 +29,8 @@ interface Article {
     meta_description?: string;
     is_published?: boolean;
 }
+
+const readOnlyPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 
 export default function AdminArticlesPage() {
     const [articles, setArticles] = useState<Article[]>([]);
@@ -56,6 +59,10 @@ export default function AdminArticlesPage() {
         const Swal = (await import('sweetalert2')).default;
         setLoading(true);
         try {
+            if (readOnlyPreview) {
+                setArticles(await readPreviewContent('articles'));
+                return;
+            }
             const { data, error } = await supabase
                 .from('articles')
                 .select('*')
@@ -491,7 +498,7 @@ export default function AdminArticlesPage() {
                     <h1 className="text-3xl font-bold text-white mb-2">จัดการบทความ</h1>
                     <p className="text-slate-400">Manage articles, SEO, and content</p>
                 </div>
-                <div className="flex gap-2">
+                {!readOnlyPreview && <div className="flex gap-2">
                     <button
                         onClick={handleSync}
                         className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-lg shadow-blue-500/20"
@@ -514,7 +521,7 @@ export default function AdminArticlesPage() {
                         <Plus size={20} />
                         เพิ่มบทความใหม่
                     </button>
-                </div>
+                </div>}
             </div>
 
             {/* Search */}
@@ -596,7 +603,7 @@ export default function AdminArticlesPage() {
                                             >
                                                 <Eye size={18} />
                                             </Link>
-                                            <button
+                                            {!readOnlyPreview && <><button
                                                 onClick={() => handleEdit(article)}
                                                 className="p-2 hover:bg-slate-700 text-slate-400 hover:text-white rounded-lg transition-colors"
                                                 title="Edit"
@@ -609,7 +616,7 @@ export default function AdminArticlesPage() {
                                                 title="Delete"
                                             >
                                                 <Trash2 size={18} />
-                                            </button>
+                                            </button></>}
                                         </div>
                                     </td>
                                 </tr>

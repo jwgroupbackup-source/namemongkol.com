@@ -1,17 +1,24 @@
 // Limit purchases to the two explicitly confirmed name services.
 import app from 'vinext/server/fetch-handler';
+import { previewAdminRead, previewReadQueries, previewReportRead } from './src/lib/previewRoutes.ts';
 export * from 'vinext/server/fetch-handler';
 
 const allowedApi = new Set([
   '/api/live-stats', '/api/public/stats', '/api/public/home-sections',
   '/api/public/compare-names-views', '/api/public/names', '/api/public/name-suggestions',
   '/api/public/popular-names', '/api/public/premium-names', '/api/pricing',
+  '/api/articles/views', '/api/public/nicknames',
 ]);
 const restricted = /^\/(admin|auth|topup|register|history|profile|slip-verification|dev-pricing-demo)(\/|\.rsc$|$)/i;
-const adminReads = new Set([
-  '/admin/settings', '/admin/settings.rsc', '/admin/users', '/admin/users.rsc',
-  '/api/admin/users', '/api/admin/preview-settings',
-]);
+const privatePath = path => previewAdminRead(path) || previewReportRead(path)
+  || previewReadQueries.includes(path)
+  || ['/login', '/login.rsc', '/api/auth/login', '/auth/callback', '/api/search/unlock', '/api/premium-analysis'].includes(path);
+
+function denied(request, status, error) {
+  return new URL(request.url).pathname.startsWith('/api/')
+    ? Response.json({ success: false, error }, { status, headers: { 'Cache-Control': 'no-store' } })
+    : previewResponse(error, status);
+}
 
 function previewResponse(body, status) {
   return new Response(body, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' } });
@@ -21,14 +28,16 @@ async function dispatch(request, env, ctx, url) {
   const login = url.pathname === '/api/auth/login' && request.method === 'POST';
   const unlock = url.pathname === '/api/search/unlock' && request.method === 'POST';
   const premium = url.pathname === '/api/premium-analysis';
-  const allowedPost = login || unlock || (premium && request.method === 'POST');
+  const query = request.method === 'POST' && previewReadQueries.includes(url.pathname);
+  const report = previewReportRead(url.pathname);
+  const allowedPost = login || unlock || query || (premium && request.method === 'POST');
   const callback = url.pathname === '/auth/callback' && request.method === 'GET';
-  const adminRead = adminReads.has(url.pathname);
+  const adminRead = previewAdminRead(url.pathname);
   if (premium && (!['GET', 'POST'].includes(request.method) || request.headers.has('next-action'))) {
     return Response.json({ success: false, error: 'ไม่รองรับคำขอนี้' }, { status: 405 });
   }
   if ((!allowedPost && !['GET', 'HEAD'].includes(request.method)) || request.headers.has('next-action')) {
-    return previewResponse('Action disabled on preview', 405);
+    return denied(request, 405, 'ยังไม่เปิดให้ทำรายการนี้บนเว็บทดลอง');
   }
   if (allowedPost && (request.headers.get('origin') !== url.origin ||
       !/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? ''))) {
@@ -44,27 +53,38 @@ async function dispatch(request, env, ctx, url) {
   if (path.includes('\\') || path.includes('..') || path.includes('//') || path.includes('%') || (!callback && !adminRead && restricted.test(path))) {
     return previewResponse('หน้านี้ยังไม่เปิดให้ใช้งานบนเว็บทดลอง', 403);
   }
-  if (!allowedPost && !adminRead && !premium && /^\/api(\/|$)/i.test(path) && !allowedApi.has(path) && !/^\/api\/public\/name-initials\/[ก-ฮ]$/.test(path)
-      && !/^\/api\/og\/[a-zA-Z0-9ก-๙._-]+\.png$/.test(path)) {
-    return previewResponse('API disabled on preview', 403);
+  // Never run next/og or read fonts from the Worker filesystem. Serve only
+  // files generated in this build. Legacy titles use a generic category card.
+  const card = path.match(/^\/api\/og\/([a-zA-Z0-9ก-๙._-]+\.png)$/);
+  if (card || path === '/api/og') {
+    const legacy = new Map([['article', 'articles'], ['about', 'about'], ['phone', 'phone-analysis'],
+      ['analysis', 'name-analysis'], ['celebrity', 'celebrity-names']]);
+    const file = card?.[1] ?? (legacy.get(url.searchParams.get('variant')) ?? 'default') + '.png';
+    const assetUrl = new URL('/share-cards/' + file, url.origin);
+    const asset = await env.ASSETS.fetch(new Request(assetUrl, { method: request.method }));
+    if (!asset.ok || !asset.headers.get('content-type')?.includes('image/png')) return denied(request, 404, 'ไม่พบภาพ');
+    const response = new Response(asset.body, asset);
+    response.headers.set('Cache-Control', path === '/api/og' ? 'no-store' : 'public, max-age=3600, s-maxage=86400');
+    return response;
+  }
+  if (!allowedPost && !adminRead && !premium && !report && /^\/api(\/|$)/i.test(path) && !allowedApi.has(path) && !/^\/api\/public\/name-initials\/[ก-ฮ]$/.test(path)) {
+    return denied(request, 403, 'ยังไม่เปิดให้ใช้งานส่วนนี้บนเว็บทดลอง');
   }
   const input = new Request(request);
-  if (!callback && !adminRead && !unlock && !premium) input.headers.delete('cookie');
+  const memberQuery = query && url.pathname !== '/api/public/check-nirun';
+  if (!callback && !adminRead && !unlock && !premium && !report && !memberQuery) input.headers.delete('cookie');
   input.headers.delete('authorization');
   return app.fetch(input, env, ctx);
 }
 
-export default {
+const previewWorker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const result = await dispatch(request, env, ctx, url);
     const response = new Response(result.body, result);
-    const adminRead = adminReads.has(url.pathname);
-    const sessionRead = request.method === 'GET' && (adminRead || url.pathname === '/auth/callback');
-    const unlock = request.method === 'POST' && url.pathname === '/api/search/unlock';
-    const premium = url.pathname === '/api/premium-analysis';
-    if (!sessionRead && !unlock && !premium) response.headers.delete('Set-Cookie');
-    if (premium || adminRead || ['/login', '/login.rsc', '/api/auth/login', '/auth/callback', '/api/search/unlock'].includes(url.pathname)) {
+    const session = privatePath(url.pathname);
+    if (!session || ['/login', '/login.rsc', '/api/auth/login'].includes(url.pathname)) response.headers.delete('Set-Cookie');
+    if (session) {
       response.headers.set('Cache-Control', 'private, no-store');
       response.headers.set('Referrer-Policy', 'same-origin');
     }
@@ -77,3 +97,4 @@ export default {
     return response;
   },
 };
+export default previewWorker;

@@ -34,13 +34,15 @@ interface SaveStats {
     invalid: number;
 }
 
+const readOnlyPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+
 export default function AdminNamesPage() {
     const [names, setNames] = useState<string[]>([]);
     const [totalCount, setTotalCount] = useState(0);
     const [rawInput, setRawInput] = useState('');
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
-    const [saveMode, setSaveMode] = useState<SaveMode>('append');
+    const [saveMode, setSaveMode] = useState<SaveMode>(readOnlyPreview ? 'replace' : 'append');
     const [lastStats, setLastStats] = useState<SaveStats | null>(null);
     const [adminSection, setAdminSection] = useState<AdminSection>('names');
     const [exportDay, setExportDay] = useState<DayKey | 'all'>('all');
@@ -263,7 +265,7 @@ export default function AdminNamesPage() {
                     </div>
                 </header>
 
-                <div className="flex gap-2 border-b border-slate-700" role="tablist" aria-label="จัดการฐานรายชื่อ">
+                {!readOnlyPreview && <div className="flex gap-2 border-b border-slate-700" role="tablist" aria-label="จัดการฐานรายชื่อ">
                     <button
                         type="button"
                         role="tab"
@@ -291,7 +293,7 @@ export default function AdminNamesPage() {
                     >
                         ตรวจคำอ่าน
                     </button>
-                </div>
+                </div>}
 
                 {adminSection === 'meanings'
                     ? <MeaningReviewPanel />
@@ -386,7 +388,7 @@ export default function AdminNamesPage() {
                 </div>
 
                 {/* Mode Toggle */}
-                <div className="flex items-center gap-3">
+                {!readOnlyPreview && <div className="flex items-center gap-3">
                         <span className="text-sm text-slate-400 font-medium">โหมดบันทึก:</span>
                         <button
                             onClick={() => { setSaveMode('append'); setLastStats(null); setRawInput(''); }}
@@ -408,7 +410,7 @@ export default function AdminNamesPage() {
                             <Replace size={16} />
                             Replace (เขียนทับ)
                         </button>
-                </div>
+                </div>}
 
                 {/* Preview Stats */}
                 {rawInput.trim().length > 0 && (
@@ -455,7 +457,7 @@ export default function AdminNamesPage() {
                 <div className="rounded-2xl border border-white/10 bg-slate-900/50 p-6 shadow-xl">
                     <div className="flex justify-between items-center mb-4">
                         <label className="text-sm font-bold text-slate-300 uppercase tracking-wider">
-                            {saveMode === 'append' ? 'วางรายชื่อใหม่ที่ต้องการเพิ่ม' : 'รายชื่อทั้งหมด (แก้ไขได้เลย)'}
+                            {readOnlyPreview ? 'รายชื่อทั้งหมด' : saveMode === 'append' ? 'วางรายชื่อใหม่ที่ต้องการเพิ่ม' : 'รายชื่อทั้งหมด (แก้ไขได้เลย)'}
                         </label>
                         <div className="flex gap-2">
                             <button
@@ -477,10 +479,11 @@ export default function AdminNamesPage() {
                     </div>
 
                     <div className="relative">
-                        <p className="mb-3 rounded-lg border border-sky-500/20 bg-sky-500/10 px-3 py-2 text-xs leading-5 text-sky-200">
+                        {!readOnlyPreview && <p className="mb-3 rounded-lg border border-sky-500/20 bg-sky-500/10 px-3 py-2 text-xs leading-5 text-sky-200">
                             นำเข้าได้ทั้งแบบชื่ออย่างเดียว, <strong>ชื่อ | ความหมาย | เพศ</strong> หรือ <strong>ชื่อ | คำอ่าน | ความหมาย | เพศ</strong> โดยเพศใช้ male, female หรือ neutral คำอ่านที่ระบุจะเผยแพร่เมื่อรูปแบบผ่านการตรวจ ส่วนรายการที่ยังไม่มีคำอ่านจะเข้าคิวรอตรวจ
-                        </p>
+                        </p>}
                         <textarea
+                            readOnly={readOnlyPreview}
                             value={rawInput}
                             onChange={(e) => setRawInput(e.target.value)}
                             className="custom-scrollbar h-[60vh] w-full resize-none rounded-xl border border-slate-700 bg-black/40 p-4 font-mono text-sm leading-relaxed text-slate-300 outline-none transition-all focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/50"
@@ -501,7 +504,7 @@ export default function AdminNamesPage() {
                         )}
                     </div>
 
-                    <div className="mt-4 flex items-center justify-between">
+                    {!readOnlyPreview && <div className="mt-4 flex items-center justify-between">
                         <div className="flex items-center gap-2 text-xs text-slate-500">
                             <AlertTriangle size={14} className="text-amber-500" />
                             <span>
@@ -533,11 +536,11 @@ export default function AdminNamesPage() {
                                 </>
                             )}
                         </button>
-                    </div>
+                    </div>}
                 </div>
 
                 {/* Instruction */}
-                <div className="flex gap-4 rounded-xl border border-amber-500/10 bg-amber-500/5 p-4">
+                {!readOnlyPreview && <div className="flex gap-4 rounded-xl border border-amber-500/10 bg-amber-500/5 p-4">
                     <div className="h-fit rounded-lg bg-amber-500/10 p-2 text-amber-500">
                         <AlertTriangle size={20} />
                     </div>
@@ -551,7 +554,7 @@ export default function AdminNamesPage() {
                             <li>ระบบจะ trim ช่องว่าง และลบชื่อซ้ำใน payload ให้โดยอัตโนมัติ</li>
                         </ul>
                     </div>
-                </div>
+                </div>}
                 </>}
             </div>
         </div>

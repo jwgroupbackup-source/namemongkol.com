@@ -37,6 +37,9 @@ export async function POST(request: Request) {
     const client = await createAuthedClient();
     const { data: { user }, error: authError } = await client.auth.getUser();
     if (authError || !user || user.id !== expectedUser) return reply(401, { code: 'SESSION_CHANGED' });
+    if (user.app_metadata?.nm_preview_tester !== true) {
+        return reply(403, { code: 'TEST_ACCOUNT_REQUIRED', error: 'เว็บทดลองหักเครดิตได้เฉพาะบัญชีทดสอบ' });
+    }
     const { data: profile, error } = await client.from('user_profiles')
         .select('tier, credits, welcome_credits, welcome_credits_granted_at').eq('id', user.id).single();
     if (error || !profile) return reply(503, { code: 'PROFILE_UNAVAILABLE' });

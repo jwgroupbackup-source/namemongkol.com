@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { previewAdminApis, previewAdminPages, previewReadQueries } from '../src/lib/previewRoutes.ts';
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:4196');
 assert.ok(
@@ -27,10 +28,12 @@ async function check(path, expected = 200, method = 'GET', options = {}) {
   } else {
     assert.equal(result.headers.has('set-cookie'), false);
   }
-  if (/^\/(login|api\/auth\/login|api\/search\/unlock|api\/premium-analysis|auth\/callback|admin\/(users|settings)|api\/admin\/(users|preview-settings))$/.test(path.split('?')[0])) {
+  if (previewAdminPages.includes(path) || previewAdminApis.includes(path) || previewReadQueries.includes(path)
+    || path.startsWith('/api/compare-names/reports')
+    || /^\/(login|api\/auth\/login|api\/search\/unlock|api\/premium-analysis|auth\/callback)$/.test(path.split('?')[0])) {
     assert.match(result.headers.get('cache-control') ?? '', /private, no-store/);
   }
-  if (path.startsWith('/admin/') && expected === 307) {
+  if (previewAdminPages.includes(path) && expected === 307) {
     const login = new URL(result.headers.get('location'), base.origin);
     assert.equal(login.origin, base.origin);
     assert.equal(login.pathname, '/login');
@@ -41,6 +44,15 @@ async function check(path, expected = 200, method = 'GET', options = {}) {
 
 // Prove this is the preview origin before testing the login boundary.
 assert.match(await check('/robots.txt'), /Disallow: \//);
+for (const path of ['/api/og/home.png','/api/og/meaning-กชพร.png','/api/og?variant=article']) {
+  const image = await fetch(new URL(path, base.origin), { redirect: 'error', signal: AbortSignal.timeout(30000) });
+  assert.equal(image.status, 200);
+  assert.match(image.headers.get('content-type') ?? '', /image\/png/);
+  const png = Buffer.from(await image.arrayBuffer());
+  assert.equal(png.readUInt32BE(16), 1200);
+  assert.equal(png.readUInt32BE(20), 630);
+}
+await check('/api/og/nonexistent-check.png', 404);
 for (const path of ['/', '/shop', '/articles', '/search', '/premium-search', '/premium-analysis']) {
   const html = await check(path);
   assert.match(html, /เว็บทดลอง Cloudflare/);
@@ -78,20 +90,39 @@ await check(premium, 403, 'POST', { headers: { origin: base.origin } });
 await check(premium, 405, 'POST', { headers: { ...headers, 'next-action': 'test' } });
 await check(premium, 405, 'PUT');
 await check('/api/premium-analysis/other', 405, 'POST', { headers });
-for (const path of ['/admin/users', '/admin/settings']) {
+for (const path of previewAdminPages) {
   await check(path, 307);
   await check(path, 405, 'POST');
 }
-for (const path of ['/api/admin/users', '/api/admin/preview-settings']) {
+for (const path of previewAdminApis) {
   await check(path, 401);
   await check(path, 405, 'PUT');
 }
-for (const path of ['/register', '/auth/update-password', '/topup', '/admin', '/admin/articles', '/api/admin/names', '/slip-verification']) {
+for (const path of ['/register', '/auth/update-password', '/topup', '/admin/slips', '/api/admin/slips', '/slip-verification']) {
   await check(path, 403);
 }
 for (const path of ['/api/auth/register', '/api/verify-slip', '/api/webhook/stripe', '/api/analytics/ingest', '/']) {
   await check(path, 405, 'POST');
 }
+await check('/api/public/nicknames?group=ab');
+await check('/api/articles/views?slug=monday-girl-names-2569-no-sara');
+await check('/api/compare-names/reports?page=1', 401);
+for (const path of previewReadQueries) {
+  await check(path, 403, 'POST', { headers: { ...headers, origin: 'https://other.test' }, body: '{}' });
+  await check(path, 405, 'POST', { headers: { ...headers, 'next-action': 'test' }, body: '{}' });
+}
+const query = (path, data, expected = 200) => check(path, expected, 'POST', { headers, body: JSON.stringify(data) });
+await query('/api/public/check-nirun', {}, 400);
+assert.equal(JSON.parse(await query('/api/public/check-nirun', { name: 'กฉิน' })).match, true);
+await query('/api/nicknames/query', { filters: { group: 'ab' } });
+await query('/api/pet-names/query', {mode:'search', filters:{petType:'all', gender:'all', traits:[], language:'all',
+  style:'all', syllables:'all', initial:'', excludedLetters:'', intents:[]}});
+const compare = '/api/compare-names/compare';
+const names = ['กมล', 'กานต์', 'อรุณ', 'มาลี'];
+const free = JSON.parse(await query(compare, { names: names.slice(0, 2), day:'monday' }));
+assert.equal(free.cost, 0);
+assert.equal(free.rows.length, 2);
+await query(compare, { names, day:'monday' }, 403);
 const catalog = JSON.parse(await check('/api/public/premium-names'));
 assert.ok(catalog.success && catalog.total > 0 && catalog.total === catalog.data.length);
 console.log('Preview verified. Published names:', catalog.total);

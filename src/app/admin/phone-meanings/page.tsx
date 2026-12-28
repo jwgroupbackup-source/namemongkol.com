@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/utils/supabase';
+import { readPreviewContent } from '@/lib/previewContent';
 import { Loader2, Edit, Save, X, Search, RefreshCw, AlertCircle, Grid, List, CheckCircle, Zap, Heart, Sparkles, Brain, Stethoscope, Briefcase } from 'lucide-react';
 import { pairDefinitions as localPairs } from '@/data/pairDefinitions';
 import { standardPhoneGrades, getGradeColorClass } from '@/data/standardPhoneGrades';
@@ -30,6 +31,8 @@ const FRIEND_PAIRS = ['15', '51', '24', '42', '36', '63', '78', '87', '89', '98'
 
 
 
+
+const readOnlyPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 
 export default function AdminPhoneMeaningsPage() {
     const [meanings, setMeanings] = useState<PhonePairMeaning[]>([]);
@@ -76,6 +79,10 @@ export default function AdminPhoneMeaningsPage() {
     const fetchMeanings = async () => {
         setLoading(true);
         try {
+            if (readOnlyPreview) {
+                setMeanings(await readPreviewContent('phone-meanings'));
+                return;
+            }
             const { data, error } = await supabase
                 .from('phone_pair_meanings')
                 .select('*')
@@ -260,8 +267,8 @@ export default function AdminPhoneMeaningsPage() {
                         <button onClick={() => setViewMode('grid')} className={`p-2 rounded-md transition-all ${viewMode === 'grid' ? 'bg-emerald-500 text-white shadow' : 'text-slate-400 hover:text-white'}`}><Grid size={18} /></button>
                         <button onClick={() => setViewMode('list')} className={`p-2 rounded-md transition-all ${viewMode === 'list' ? 'bg-emerald-500 text-white shadow' : 'text-slate-400 hover:text-white'}`}><List size={18} /></button>
                     </div>
-                    <button onClick={handleApplyStandardGrades} className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg font-medium shadow-lg shadow-amber-500/20"><CheckCircle size={20} /> Apply Standard Grades</button>
-                    <button onClick={handleSync} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium shadow-lg shadow-blue-500/20"><RefreshCw size={20} /> Sync Local Data</button>
+                    {!readOnlyPreview && <><button onClick={handleApplyStandardGrades} className="flex items-center gap-2 bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg font-medium shadow-lg shadow-amber-500/20"><CheckCircle size={20} /> Apply Standard Grades</button>
+                    <button onClick={handleSync} className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium shadow-lg shadow-blue-500/20"><RefreshCw size={20} /> Sync Local Data</button></>}
                 </div>
             </div>
 
@@ -290,6 +297,7 @@ export default function AdminPhoneMeaningsPage() {
                             return (
                                 <button
                                     key={pair}
+                                disabled={readOnlyPreview}
                                     onClick={() => meaning && handleEdit(meaning)}
                                     className={`
                                         aspect-square rounded-lg flex flex-col items-center justify-center relative group
@@ -324,7 +332,7 @@ export default function AdminPhoneMeaningsPage() {
                                         <div className={`text-xs uppercase font-bold tracking-wider ${m.grade === 'good' ? 'text-emerald-500' : m.grade === 'bad' ? 'text-red-500' : 'text-amber-500'}`}>{m.grade}</div>
                                     </div>
                                 </div>
-                                <button onClick={() => handleEdit(m)} className="p-2 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition-colors"><Edit size={18} /></button>
+                                {!readOnlyPreview && <button onClick={() => handleEdit(m)} className="p-2 hover:bg-slate-800 text-slate-400 hover:text-white rounded-lg transition-colors"><Edit size={18} /></button>}
                             </div>
                             <p className="text-slate-400 text-sm mb-4 line-clamp-2 h-10">{m.description}</p>
                             <div className="flex flex-wrap gap-2 mt-auto">

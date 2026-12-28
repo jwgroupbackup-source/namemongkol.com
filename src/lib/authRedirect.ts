@@ -1,3 +1,5 @@
+import { previewAdminPages } from './previewRoutes';
+
 /** Keep auth navigation on this site, including nested wallpaper routes. */
 export function safeAuthRedirect(value: unknown, fallback = '/'): string {
     if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return fallback;
@@ -8,7 +10,7 @@ export function safeAuthRedirect(value: unknown, fallback = '/'): string {
         const base = 'https://namemongkol.invalid';
         const url = new URL(value, base);
         if (url.origin !== base || url.pathname.startsWith('//')) return fallback;
-        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && !['/admin/users', '/admin/settings'].includes(url.pathname) &&
+        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && !previewAdminPages.includes(url.pathname) &&
             /^\/(login|api|auth|admin|topup|register|history|profile|slip-verification|dev-pricing-demo)(\/|$)/i.test(url.pathname)) return fallback;
         return `${url.pathname}${url.search}${url.hash}`;
     } catch { return fallback; }

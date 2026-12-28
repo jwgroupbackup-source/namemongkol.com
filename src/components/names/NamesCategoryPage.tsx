@@ -1,13 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { babyNamingCategories, namingBirthdayLinks } from '@/data/babyNaming';
-import { boyNamesCurated } from '@/data/boyNamesCurated';
-import { girlNamesCurated } from '@/data/girlNamesCurated';
 import { nicknames } from '@/data/nicknames';
 import { englishNames } from '@/data/englishNames';
-import { fetchReviewedNamesDataset, queryPublicNames } from '@/lib/publicNames';
+import { fetchEditorialNames, queryPublicNames } from '@/lib/publicNames';
 import { publicNameChoice, type NameChoice } from '@/lib/nameChoices';
-import { reviewedNameKey, editorialNameKeys } from '@/lib/reviewedNames';
+import { reviewedNameKey } from '@/lib/reviewedNames';
 import { siteUrl } from '@/lib/seo';
 import type { DayKey } from '@/types';
 import { thaksaConfig } from '@/data/thaksaConfig';
@@ -77,27 +75,15 @@ export async function EditorialNames({
     gender,
     day,
 }: {
-    gender: NamingGender;
+    gender?: NamingGender;
     day?: DayKey;
 }) {
-    const { allNames } = await fetchReviewedNamesDataset(false);
-    const keys = new Set(
-        (gender === 'boys' ? boyNamesCurated : girlNamesCurated).map((item) =>
-            reviewedNameKey(item.name),
-        ),
-    );
-    const items = allNames
-        .filter(
-            (item) =>
-                keys.has(reviewedNameKey(item.name)) &&
-                (!day || item.suitableDays.includes(day)),
-        )
-        .map(publicNameChoice);
+    const items = await fetchEditorialNames(gender, day);
     return (
         <NameBrowser
-            title={`ชุดคัดสรรชื่อ${labels[gender]}`}
-            description="คงหมวดจากชุดคัดสรรเดิม แสดงเฉพาะชื่อสาธารณะที่ผ่านเงื่อนไขเผยแพร่ คะแนนและวันเกิดคำนวณใหม่จากชื่อจริงด้วยสูตรปัจจุบัน"
-            initialItems={items}
+            title={gender ? `ชุดคัดสรรชื่อ${labels[gender]}` : 'ตัวอย่างชื่อจากชุดคัดสรรเดิม'}
+            description={gender ? 'คงหมวดจากชุดคัดสรรเดิม แสดงเฉพาะชื่อสาธารณะที่ผ่านเงื่อนไขเผยแพร่ คะแนนและวันเกิดคำนวณใหม่จากชื่อจริงด้วยสูตรปัจจุบัน' : undefined}
+            initialItems={items.map(publicNameChoice)}
             remoteDay={day}
             listId="editorial-names"
         />
@@ -280,14 +266,6 @@ export async function NamesBirthdayPage({
               ]
             : []),
     ];
-    const { allNames } = await fetchReviewedNamesDataset(false);
-    const examples = allNames
-        .filter(
-            (item) =>
-                editorialNameKeys.has(reviewedNameKey(item.name)) &&
-                item.suitableDays.includes(day),
-        )
-        .map(publicNameChoice);
     return (
         <NamingShell
             title={title}
@@ -318,16 +296,7 @@ export async function NamesBirthdayPage({
                 <p>{day === 'thursday' ? 'ตัวกรองวันพฤหัสบดีของระบบตรวจกลุ่ม ฎ ฏ ฐ ฑ ฒ ณ ในชื่อจริง ควรดูตัวสะกดทั้งชื่อ ไม่พิจารณาเฉพาะอักษรนำ' : 'ตัวกรองวันเสาร์ของระบบตรวจกลุ่ม ด ต ถ ท ธ น ในชื่อจริง ชื่อที่ชอบอาจมีอักษรกลุ่มนี้อยู่กลางหรือท้ายคำ จึงควรตรวจทั้งชื่อ'}</p>
                 <p>เริ่มจากความหมายและเสียงที่ครอบครัวชอบ แล้วดูรายชื่อด้านล่าง คำอ่านชื่อเฉพาะอาจมีหลายแบบ ควรตรวจข้อมูลก่อนนำไปใช้ในเอกสาร และอ่านคู่กับนามสกุลจริง</p>
             </section>}
-            {gender ? (
-                <EditorialNames gender={gender} day={day} />
-            ) : (
-                <NameBrowser
-                    initialItems={examples}
-                    remoteDay={day}
-                    title="ตัวอย่างชื่อจากชุดคัดสรรเดิม"
-                    listId="editorial-names"
-                />
-            )}
+            <EditorialNames gender={gender} day={day} />
             <DiscoveryNames day={day} />
             <ShopRecommendations placement="birthday" day={day} gender={gender} />
             <NamingDays gender={gender} />
