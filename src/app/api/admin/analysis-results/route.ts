@@ -1,6 +1,7 @@
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabaseServer';
+import { adminServiceKey } from '@/lib/adminServiceKey';
 import { buildAnalyzedNameRows } from '@/lib/adminAnalysisResultsScoring';
 import {
     ANALYSIS_NAMES_PAGE_SIZE, analysisNamesDownloadFilename, buildAnalyzedNamesCsv,
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
         const query = parseAnalysisNamesQuery(new URL(request.url).searchParams);
         if (!query) return failure(400, 'คำค้นหรือหมายเลขหน้าไม่ถูกต้อง');
         const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        const key = await adminServiceKey();
         if (!url || !key) return failure(503, 'ยังไม่ได้ตั้งค่าการเชื่อมต่อฐานข้อมูลสำหรับแอดมิน', 'CONFIGURATION_REQUIRED');
         const service = createServiceClient(url, key, {
             auth: { persistSession: false, autoRefreshToken: false },

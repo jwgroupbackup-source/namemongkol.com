@@ -60,7 +60,7 @@ interface QueuedEvent {
 }
 
 function trackingDisabled(): boolean {
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') return true;
+    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' || process.env.NEXT_PUBLIC_CF_STAGING === '1') return true;
     if (typeof navigator === 'undefined') return true;
     const nav = navigator as Navigator & { globalPrivacyControl?: boolean };
     return nav.doNotTrack === '1' || nav.globalPrivacyControl || isAutomatedAnalyticsAgent(nav.userAgent);

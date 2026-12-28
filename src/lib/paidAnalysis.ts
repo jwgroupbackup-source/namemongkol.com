@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { PHONE_AI_COST } from './phoneAiPromptDefaults';
 import { submitPurchase } from './previewPurchase';
 
@@ -8,7 +9,7 @@ export function submitPaidAnalysis(
     service: PaidAnalysis, userId: string, balance: number, input: object, signal: AbortSignal,
 ) {
     const headers = new Headers({ 'Content-Type': 'application/json' });
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+    if (usesWorkerCredits()) {
         headers.set('X-NM-Account', userId);
         headers.set('X-NM-Confirmed-Cost', String(paidAnalysisCosts[service]));
         headers.set('X-NM-Expected-Balance', String(balance));

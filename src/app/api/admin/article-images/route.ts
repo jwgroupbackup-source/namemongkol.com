@@ -37,7 +37,7 @@ async function collectImagePaths(directoryPath: string, relativePath = ''): Prom
 
 export async function GET() {
     try {
-        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+        if (process.env.NEXT_PUBLIC_CF_WORKER === '1' || process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
             const { denied } = await requireAdminRead();
             if (denied) return denied;
             const headers = { 'Cache-Control': 'private, no-store' };

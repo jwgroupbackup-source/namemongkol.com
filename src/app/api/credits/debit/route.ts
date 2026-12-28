@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { z } from 'zod';
 import { ZODIAC_IDS } from '@/data/wallpapers';
 import { availableSearchCredits } from '@/lib/searchPurchase';
@@ -73,7 +74,7 @@ const pending = new Set<string>();
 const insufficient = () => reject(409, 'INSUFFICIENT_CREDITS', 'เครดิตไม่เพียงพอ ไม่มีการหักเครดิต');
 
 export async function POST(request: Request) {
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1') return reply(404, { code: 'DISABLED' });
+    if (!usesWorkerCredits()) return reply(404, { code: 'DISABLED' });
     if (request.headers.get('origin') !== new URL(request.url).origin ||
         !/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
         return reject(403, 'INVALID_ORIGIN', 'กรุณาทำรายการจากหน้าเว็บไซต์');

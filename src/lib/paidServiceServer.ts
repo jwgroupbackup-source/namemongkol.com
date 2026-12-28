@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { reportAuth, reportFailure, reportResponse, reportService } from './comparisonReportServer';
@@ -7,7 +8,7 @@ import { creditServiceKey } from './creditServiceKey';
 import { paidAnalysisCosts, type PaidAnalysis } from './paidAnalysis';
 
 async function savedAnalysisService() {
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1') return commerceService();
+    if (!usesWorkerCredits()) return commerceService();
     const key = await creditServiceKey();
     const service = key && reportService(key);
     if (!service) throw new Error('Paid analysis unavailable');
@@ -18,7 +19,7 @@ const invalidResult = () => reportFailure(502, 'AI ยังวิเครา�
 const changedBalance = () => reportFailure(409, 'ยอดเครดิตเปลี่ยนไป กรุณาตรวจสอบยอดแล้วยืนยันอีกครั้ง');
 
 export async function withPaidService(request: Request, serviceKey: PaidAnalysis, generate: (request: Request) => Promise<Response>) {
-    const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+    const preview = usesWorkerCredits();
     const phone = serviceKey === 'phone-ai';
     // The production phone page still owns its debit. Never charge both here and in the browser.
     if (phone && !preview) return generate(request);

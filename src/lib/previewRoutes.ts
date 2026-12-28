@@ -1,5 +1,5 @@
-// Single list shared by the Worker, auth redirects, nav and smoke checks.
-// Every enabled admin API must independently check the authenticated role.
+// Legacy read-only preview routes. The full Worker uses the role checks
+// in src/proxy.ts and an authenticated client in each admin API.
 export const previewAdminPages = [
     '/admin', '/admin/names', '/admin/pet-names', '/admin/pricing',
     '/admin/users', '/admin/settings', '/admin/analytics',

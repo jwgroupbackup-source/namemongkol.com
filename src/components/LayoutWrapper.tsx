@@ -1,5 +1,6 @@
 'use client';
 
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import React, { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname } from 'next/navigation';
@@ -37,7 +38,7 @@ export const LayoutWrapper = ({ children }: { children: React.ReactNode }) => {
         let cancelled = false;
         let timeoutId: number | null = null;
         let unsubscribe: (() => void) | null = null;
-        const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+        const preview = usesWorkerCredits();
         const observeMember = watchCreditIdentity(() => setCreditScope(version => version + 1));
 
         timeoutId = window.setTimeout(() => {

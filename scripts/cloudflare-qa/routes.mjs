@@ -1,14 +1,13 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { previewAdminApis, previewAdminPages } from '../../src/lib/previewRoutes.ts';
-
-// No credentials, no complete purchases and no real webhook payloads.
-// Probe writes only on loopback. On the remote preview, stick to reads.
+// Local staging and workers.dev can share the live database. Only exercise
+// reviewed GETs anonymously. Never send an event, purchase, upload or webhook.
 const remote = process.argv.includes('--remote');
 const base = remote ? 'https://namemongkol-preview.nattee-pao.workers.dev' : 'http://127.0.0.1:4196';
-const probe = (path, method = 'GET', json = {}) => fetch(base + path, {
-  method, redirect: 'manual', signal: AbortSignal.timeout(30000),
-  ...(method === 'GET' ? {} : { headers: { origin: base, 'content-type': 'application/json' }, body: JSON.stringify(json) }),
-});
+const probe = path => {
+  const target = new URL(path, base);
+  if (target.origin !== base || /^\/api\/webhook(?:\/|$)/i.test(target.pathname)) throw Error('Unsafe audit target');
+  return fetch(target, { method: 'GET', credentials: 'omit', redirect: 'manual', signal: AbortSignal.timeout(30000) });
+};
 const robots = await probe('/robots.txt');
 if (!robots.headers.get('x-robots-tag')?.includes('noindex') || !(await robots.text()).includes('Disallow: /')) {
   throw Error('Expected the isolated preview');
@@ -16,59 +15,61 @@ if (!robots.headers.get('x-robots-tag')?.includes('noindex') || !(await robots.t
 
 const rows = ['# ผลตรวจเส้นทางแบบผู้เยี่ยมชม ' + (remote ? 'บน Worker ทดลอง' : 'บนเครื่อง'),
   '', 'ตรวจเมื่อ ' + new Date().toISOString() + ' • คอลัมน์เวลารวมการอ่านข้อมูลหนึ่งคำขอ หน่วยมิลลิวินาที',
-  '', 'ตรวจสิทธิ์และสถานะ HTTP ก่อนล็อกอิน 401/403/405 ที่ตรงกับกฎแสดงว่าการป้องกันทำงาน ยังต้องตรวจการใช้งานจริงเมื่อเปิดบริการ ส่วน 307 ต้องกลับไปหน้าเข้าสู่ระบบ',
+  '', 'ตรวจเฉพาะ GET แบบไม่เข้าสู่ระบบ ไม่ส่งคำขอเขียนข้อมูลหรือเรียกเว็บฮุก ทั้งในเครื่องและบน Worker',
+  '', 'สถานะ 401/403/405 ที่ตรงกับกฎยืนยันการปฏิเสธคำขอ ส่วน 307 ต้องกลับไปหน้าเข้าสู่ระบบบนเว็บไซต์เดียวกัน ยังไม่ได้ยืนยันสิทธิ์หลังล็อกอินหรือการทำรายการจริง',
   '', '| กลุ่ม | วิธี | เส้นทาง | คาด | ได้ | ms | ผล |', '|---|---|---|---|---|---|---|'];
 const params = {
   '/api/public/nicknames': '?group=ab', '/api/public/name-suggestions': '?q=กม',
   '/api/articles/views': '?slug=monday-girl-names-2569-no-sara',
   '/auth/callback': '?error=access_denied', '/api/compare-names/reports': '?page=1',
 };
-const freeQueries = {
-  '/api/compare-names/compare': { names: ['กมล','อรุณ'], day: 'monday' },
-  '/api/public/check-nirun': { name: 'กฉิน' },
-  '/api/nicknames/query': { filters: { group: 'ab' } },
-  '/api/pet-names/query': { mode: 'search', filters: { petType: 'all', gender: 'all', traits: [], language: 'all',
-    style: 'all', syllables: 'all', initial: '', excludedLetters: '', intents: [] } },
-};
+const publicReads = new Set([
+  '/api/articles/views', '/api/live-stats', '/api/og', '/api/og/[card]', '/api/pricing',
+  '/api/public/compare-names-views', '/api/public/home-sections', '/api/public/name-initials/[letter]',
+  '/api/public/name-suggestions', '/api/public/names', '/api/public/nicknames', '/api/public/popular-names',
+  '/api/public/premium-names', '/api/public/stats', '/api/public/wallpapers', '/api/wallpapers/products',
+  '/image-sitemap.xml', '/sitemap.xml', '/', '/login', '/search', '/premium-analysis', '/premium-search',
+  '/articles', '/shop', '/compare-names', '/wallpapers', '/register', '/auth/update-password', '/slip-verification',
+]);
+const blocked = ['/api/analytics/ingest', '/api/analytics/page-view', '/api/member-activity', '/api/verify-slip'];
 function expected(path, method) {
-  if (method !== 'GET') {
-    if (method !== 'POST') return 405;
-    if (path in freeQueries) return 200;
-    if (['/api/auth/login','/api/search/unlock','/api/credits/debit','/api/nicknames/unlock','/api/pet-names/unlock'].includes(path)) return 400;
-    if (['/api/premium-analysis','/api/compare-names/reports','/api/wallpapers/download','/api/analyze-aura',
-      '/api/analyze-palm','/api/analyze-phone-ai'].includes(path)) return 401;
-    return 405;
-  }
-  if (previewAdminPages.includes(path) || path === '/auth/callback') return 307;
-  if (previewAdminApis.includes(path) || path.startsWith('/api/compare-names/reports') || path === '/api/premium-analysis') return 401;
-  if (path.startsWith('/admin') || path.startsWith('/api/admin/') || [
-    '/api/auth/login','/api/wallpapers/download',
-    '/register','/history','/topup','/profile','/auth/update-password','/slip-verification',
-  ].includes(path)) return 403;
-  return 200;
+  if (blocked.includes(path) || path.startsWith('/api/webhook/')) return 403;
+  if (method !== 'GET') return null;
+  if (/^\/admin(?:[/.]|$)/.test(path) || ['/auth/callback','/history','/topup','/profile'].includes(path)) return 307;
+  if (path.startsWith('/api/admin/') || path.startsWith('/api/compare-names/reports') || path === '/api/premium-analysis') return 401;
+  if (path === '/api/auth/login') return 405;
+  if (publicReads.has(path)) return 200;
+  throw Error('Review this new GET route before probing it: ' + path);
 }
-let failed = 0, total = 0;
+let failed = 0, total = 0, skipped = 0;
 async function record(group, path, method = 'GET') {
-  const target = path.replace('[id]','11111111-1111-4111-8111-111111111111').replace('[letter]', 'ก').replace('[card]', 'home.png');
+  const target = path.replace('[id]','11111111-1111-4111-8111-111111111111').replace('[letter]', 'ก')
+    .replace('[card]', 'home.png').replace('[slug]', 'monday-girl-names-2569-no-sara');
   const goal = expected(path, method);
   const start = performance.now();
   let code = 'error', ok = false;
-  if (remote && method !== 'GET') {
-    rows.push('| '+ [group, method, path, goal, '—', '—', 'ดูผลในเครื่อง'].join(' | ') + ' |');
+  if (method !== 'GET' || path.startsWith('/api/webhook/')) {
+    skipped++;
+    rows.push('| '+ [group, method, path, goal ?? '—', '—', '—', 'ข้าม ไม่ส่งคำขอ'].join(' | ') + ' |');
     return;
   }
   try {
-    const res = await probe(target + (params[path] || ''), method, freeQueries[path]);
+    const res = await probe(target + (params[path] || ''));
     code = res.status;
     const body = await res.arrayBuffer();
     ok = code === goal && res.headers.get('x-robots-tag')?.includes('noindex');
-    if (goal === 307) ok &&= new URL(res.headers.get('location'),base).pathname === '/login';
-    if (goal === 401 || goal === 307) ok &&= res.headers.get('cache-control')?.includes('private, no-store');
+    if (goal === 307) {
+      const login = new URL(res.headers.get('location'), base);
+      ok &&= login.origin === base && login.pathname === '/login';
+      if (path !== '/auth/callback') ok &&= login.searchParams.get('redirect') === target.replace(/\.rsc$/, '');
+      else ok &&= login.searchParams.get('error') === 'authentication_failed';
+    }
+    if ([401, 403, 307].includes(goal)) ok &&= res.headers.get('cache-control')?.includes('private, no-store');
     if (code === 200 && path.startsWith('/api/og')) ok &&= res.headers.get('content-type')?.includes('image/png') &&
       Buffer.from(body).toString('hex',0,8) === '89504e470d0a1a0a';
     else if (code === 200 && path.startsWith('/api/')) {
       const data = JSON.parse(new TextDecoder().decode(body));
-      ok &&= data.success !== false && (path !== '/api/public/check-nirun' || data.match === true);
+      ok &&= data.success !== false;
     }
   } catch { ok = false; }
   total++;
@@ -86,12 +87,15 @@ for (const file of files) {
 }
 for (const path of ['/','/login','/search','/premium-analysis','/premium-search','/articles','/shop','/compare-names','/wallpapers',
   '/register','/history','/topup','/profile','/auth/update-password','/slip-verification','/sitemap.xml']) await record('เว็บ', path);
-rows.push('', '## Server Actions', '', 'Worker ทดลองปิด Next-Action ทั้งหมด ทดสอบการปฏิเสธแยกในชุด smoke test', '');
+for (const path of blocked) await record('ข้อจำกัดเว็บทดลอง', path);
+for (const path of ['/admin.rsc', '/admin/users.rsc', '/admin/returning-members.rsc']) await record('แอดมิน RSC', path);
+rows.push('', `ตรวจ GET ${total} รายการ ไม่ตรงตามกฎ ${failed} รายการ ข้าม ${skipped} รายการ`,
+  '', '## Server Actions', '', 'แสดงรายชื่อจากซอร์สโค้ดเท่านั้น ไม่เรียกใช้งานในการตรวจครั้งนี้', '');
 for (const f of files.filter(f=>f.startsWith('actions/') && f.endsWith('.ts'))) {
   const source = readFileSync('src/app/'+f,'utf8');
   if (!source.includes('use server')) continue;
   for (const m of source.matchAll(/^export async function (\w+)/gm)) rows.push('- '+f+' • '+m[1]);
 }
 writeFileSync('docs/cloudflare-routes-'+(remote ? 'worker' : 'local')+'.md', rows.join('\n')+'\n');
-console.log({total, failed});
+console.log({total, failed, skipped});
 if (failed) process.exitCode = 1;

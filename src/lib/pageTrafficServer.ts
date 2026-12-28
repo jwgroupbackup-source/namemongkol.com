@@ -7,8 +7,8 @@ export const trafficHeaders = { 'Cache-Control': 'private, no-store', Vary: 'Coo
 export function trafficResponse(body: unknown, status = 200) {
     return NextResponse.json(body, { status, headers: trafficHeaders });
 }
-export function trafficService() {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+export function trafficService(key = process.env.NEXT_PUBLIC_CF_STAGING === '1' ? undefined : process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     return url && key ? createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
 }
 export function trafficVisitorHash(visitorId: string, day: string, secret: string) {

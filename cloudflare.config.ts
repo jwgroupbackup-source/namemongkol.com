@@ -2,9 +2,9 @@ import { bindings, defineConfig, defineWorker } from "cf/config";
 
 export default defineConfig({
   worker: defineWorker({
-    name: "namemongkol-preview",
+    name: process.env.NM_CF_TARGET === "production" ? "namemongkol" : "namemongkol-preview",
     entrypoint: "./cloudflare-preview.mjs",
-    workersDev: true,
+    workersDev: process.env.NM_CF_TARGET !== "production",
     previewUrls: false,
     compatibilityDate: "2026-12-24",
     assets: {

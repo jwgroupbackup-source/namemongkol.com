@@ -1,5 +1,6 @@
 'use client';
 
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { Search, Loader2 } from 'lucide-react';
@@ -15,7 +16,7 @@ import { PHONE_AI_COST } from '@/lib/phoneAiPromptDefaults';
 import { submitPaidAnalysis } from '@/lib/paidAnalysis';
 import type { PhoneAiAnalysis } from '@/types';
 
-const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+const isPreview = usesWorkerCredits();
 
 const PhoneHeader = () => {
     const { t } = useLanguage();
@@ -259,7 +260,7 @@ function ClientPageContent() {
                 customClass: { popup: 'rounded-2xl border border-[#ddddf0] shadow-sm' },
             });
             if (topupResult.isConfirmed) {
-                if (isPreview) window.location.assign('https://www.namemongkol.com/topup');
+                if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') window.location.assign('https://www.namemongkol.com/topup');
                 else router.push('/topup');
             }
             return;

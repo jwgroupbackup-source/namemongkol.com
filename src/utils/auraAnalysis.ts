@@ -2,6 +2,7 @@
 // AI Personality & Name Mirroring — Gemini AI + Deterministic Fallback
 // =============================================================================
 
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import {
     type AuraResult,
     type ArchetypeData,
@@ -145,7 +146,7 @@ async function callGeminiTextAnalysis(
             console.warn('[aura-text] Invalid response structure:', Object.keys(parsed));
             return null;
         }
-        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && (typeof parsed.archetype !== 'string'
+        if (usesWorkerCredits() && (typeof parsed.archetype !== 'string'
             || !parsed.archetype.trim() || !parsed.personalityTraits.length
             || typeof parsed.vibeAnalysis !== 'string' || !parsed.vibeAnalysis.trim())) return null;
 
@@ -359,7 +360,7 @@ export async function generateAuraResult(
     }
 
     // A paid preview must not turn a provider failure into a charge for sample data.
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') throw new Error('AI_TEXT_UNAVAILABLE');
+    if (usesWorkerCredits()) throw new Error('AI_TEXT_UNAVAILABLE');
     // Fallback to deterministic hash-based result
     console.log('[aura-text] Using fallback deterministic result');
     return generateFallbackResult(trimmed, purpose, gender);

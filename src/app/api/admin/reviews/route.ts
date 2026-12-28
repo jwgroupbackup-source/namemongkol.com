@@ -1,179 +1,117 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { createClient } from '@supabase/supabase-js';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { requireAdminRead } from '@/lib/adminRead';
+import { adminServiceKey } from '@/lib/adminServiceKey';
 
-// Initialize Supabase Admin Client (Service Role)
-const getSupabaseAdmin = () => createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-    process.env.SUPABASE_SERVICE_ROLE_KEY || ''
-);
+const headers = { 'Cache-Control': 'private, no-store' };
+function failure(status: number, error: string) {
+    return NextResponse.json({ success: false, error }, { status, headers });
+}
 
-export async function GET(req: NextRequest) {
-    const supabaseAdmin = getSupabaseAdmin();
+async function reviewAccess() {
+    // The same cookie and user_profiles role checks apply to reads and writes.
+    const { supabase, denied } = await requireAdminRead();
+    if (denied) return { denied };
+    if (process.env.NEXT_PUBLIC_CF_STAGING === '1') return { client: supabase };
+
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = await adminServiceKey();
+    if (!url || !key) return { denied: failure(503, 'ระบบรีวิวยังไม่พร้อม') };
+    return { client: createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }) };
+}
+
+function deniedWrite(req: Request) {
+    const origin = req.headers.get('origin');
+    return process.env.NEXT_PUBLIC_CF_PREVIEW === '1' || (origin && origin !== new URL(req.url).origin)
+        || req.headers.get('sec-fetch-site') === 'cross-site';
+}
+
+export async function GET(req: Request) {
     try {
+        const { client, denied } = await reviewAccess();
+        if (denied) return denied;
         const { searchParams } = new URL(req.url);
-        const page = parseInt(searchParams.get('page') || '1');
-        const limit = parseInt(searchParams.get('limit') || '20');
-        const search = searchParams.get('search') || '';
+        const page = Number(searchParams.get('page') || '1');
+        const limit = Number(searchParams.get('limit') || '20');
+        if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+            return failure(400, 'เลขหน้าหรือจำนวนรีวิวไม่ถูกต้อง');
+        }
+        const search = (searchParams.get('search') || '').trim().slice(0, 100);
         const status = searchParams.get('status') || 'all';
         const offset = (page - 1) * limit;
-
-        // Check Auth using headers or just rely on RLS if we used client? 
-        // For Admin API, usually verify the user role first.
-        // But here we use Service Role for full access, so we MUST verify user manually from header token.
-        const authHeader = req.headers.get('Authorization');
-        if (!authHeader) {
-            return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-        }
-
-        const token = authHeader.replace('Bearer ', '');
-        const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(token);
-
-        if (authError || !user) {
-            return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-        }
-
-        // Verify Admin Role
-        const { data: profile } = await supabaseAdmin
-            .from('user_profiles')
-            .select('role')
-            .eq('id', user.id)
-            .single();
-
-        if (profile?.role !== 'admin') {
-            return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
-        }
-
-        // Build Query
-        let query = supabaseAdmin
-            .from('reviews')
+        let query = client.from('reviews')
             .select('*', { count: 'exact' })
             .order('created_at', { ascending: false })
             .range(offset, offset + limit - 1);
-
-        if (status !== 'all') {
-            query = query.eq('status', status);
-        }
-
+        if (status !== 'all') query = query.eq('status', status);
         if (search) {
-            // Search by nickname or content
-            query = query.or(`nickname.ilike.%${search}%,content.ilike.%${search}%`);
+            const pattern = search.replace(/[\\"]/g, '\\$&');
+            query = query.or(`nickname.ilike."%${pattern}%",content.ilike."%${pattern}%"`);
         }
-
         const { data, error, count } = await query;
-
-        if (error) throw error;
-
+        if (error) return failure(error.code === '42501' ? 403 : 503, 'โหลดรีวิวไม่ได้ กรุณาตรวจสอบสิทธิ์แล้วลองใหม่');
         return NextResponse.json({
             success: true,
             reviews: data,
             total: count,
             page,
-            totalPages: Math.ceil((count || 0) / limit)
-        });
-
-    } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+            totalPages: Math.ceil((count || 0) / limit),
+        }, { headers });
+    } catch {
+        return failure(503, 'โหลดรีวิวไม่ได้ กรุณาลองอีกครั้ง');
     }
 }
 
-export async function PUT(req: NextRequest) {
-    const supabaseAdmin = getSupabaseAdmin();
+export async function PUT(req: Request) {
+    if (deniedWrite(req)) return failure(403, 'ไม่อนุญาตให้แก้ไขรีวิว');
     try {
-        const body = await req.json();
-        const { id, status } = body;
-
-        // Verify Admin (Simplified reuse of verify logic - mostly handled by Service Role but need check user)
-        const authHeader = req.headers.get('Authorization');
-        if (!authHeader) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-        const token = authHeader.replace('Bearer ', '');
-        const { data: { user } } = await supabaseAdmin.auth.getUser(token);
-        if (!user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-
-        const { data: profile } = await supabaseAdmin
-            .from('user_profiles')
-            .select('role')
-            .eq('id', user.id)
-            .single();
-
-        if (profile?.role !== 'admin') return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
-
-        let data, error;
-
-        if (status === 'approved') {
-            // Use RPC to handle approval + credits
-            const rpcResponse = await supabaseAdmin.rpc('approve_review', {
-                p_review_id: id
-            });
-
-            if (rpcResponse.error) throw rpcResponse.error;
-            if (!rpcResponse.data.success) throw new Error(rpcResponse.data.error);
-
-            // Fetch the updated review to return
-            const fetchRes = await supabaseAdmin
-                .from('reviews')
-                .select('*')
-                .eq('id', id)
-                .single();
-
-            data = fetchRes.data;
-            error = fetchRes.error;
-        } else {
-            // Standard update for rejection or other statuses
-            const updateRes = await supabaseAdmin
-                .from('reviews')
-                .update({ status, updated_at: new Date().toISOString() })
-                .eq('id', id)
-                .select()
-                .single();
-
-            data = updateRes.data;
-            error = updateRes.error;
+        const { client, denied } = await reviewAccess();
+        if (denied) return denied;
+        const { id, status } = await req.json().catch(() => null) ?? {};
+        if (typeof id !== 'string' || !id || !['approved', 'rejected'].includes(status)) {
+            return failure(400, 'ข้อมูลรีวิวไม่ถูกต้อง');
         }
 
-        if (error) throw error;
+        if (status === 'approved') {
+            // The reward RPC must not be used to approve records hidden by RLS.
+            if (process.env.NEXT_PUBLIC_CF_STAGING === '1') {
+                const visible = await client.from('reviews').select('id').eq('id', id).maybeSingle();
+                if (visible.error || !visible.data) return failure(403, 'บัญชีนี้ไม่มีสิทธิ์เข้าถึงรีวิวนี้');
+            }
+            const rpc = await client.rpc('approve_review', { p_review_id: id });
+            if (rpc.error?.code === '42501') return failure(403, 'บัญชีนี้ไม่มีสิทธิ์อนุมัติรีวิว');
+            if (rpc.error || !rpc.data?.success) return failure(503, 'อนุมัติรีวิวไม่สำเร็จ');
+            const { data, error } = await client.from('reviews').select('*').eq('id', id).single();
+            if (error) return failure(503, 'โหลดผลการอนุมัติไม่ได้ กรุณาตรวจสอบสถานะก่อนลองอีกครั้ง');
+            return NextResponse.json({ success: true, review: data }, { headers });
+        }
 
-        return NextResponse.json({ success: true, review: data });
-
-    } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+        // Once rejected, a row may no longer be visible to a session-scoped SELECT.
+        const update = client.from('reviews').update({ status, updated_at: new Date().toISOString() }, { count: 'exact' }).eq('id', id);
+        if (process.env.NEXT_PUBLIC_CF_STAGING === '1') {
+            const { error, count } = await update;
+            if (error || count !== 1) return failure(403, 'บัญชีนี้ไม่สามารถแก้ไขรีวิวนี้ได้');
+            return NextResponse.json({ success: true, review: { id, status } }, { headers });
+        }
+        const { data, error } = await update.select().single();
+        if (error) return failure(503, 'แก้ไขรีวิวไม่สำเร็จ');
+        return NextResponse.json({ success: true, review: data }, { headers });
+    } catch {
+        return failure(503, 'แก้ไขรีวิวไม่สำเร็จ กรุณาตรวจสอบสถานะก่อนลองอีกครั้ง');
     }
 }
 
-export async function DELETE(req: NextRequest) {
-    const supabaseAdmin = getSupabaseAdmin();
+export async function DELETE(req: Request) {
+    if (deniedWrite(req)) return failure(403, 'ไม่อนุญาตให้ลบรีวิว');
     try {
-        const { searchParams } = new URL(req.url);
-        const id = searchParams.get('id');
-
-        if (!id) return NextResponse.json({ success: false, error: 'ID required' }, { status: 400 });
-
-        // Verify Admin
-        const authHeader = req.headers.get('Authorization');
-        if (!authHeader) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-        const token = authHeader.replace('Bearer ', '');
-        const { data: { user } } = await supabaseAdmin.auth.getUser(token);
-        if (!user) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
-
-        const { data: profile } = await supabaseAdmin
-            .from('user_profiles')
-            .select('role')
-            .eq('id', user.id)
-            .single();
-
-        if (profile?.role !== 'admin') return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
-
-        // Delete
-        const { error } = await supabaseAdmin
-            .from('reviews')
-            .delete()
-            .eq('id', id);
-
-        if (error) throw error;
-
-        return NextResponse.json({ success: true, message: 'Deleted successfully' });
-
-    } catch (error: any) {
-        return NextResponse.json({ success: false, error: error.message }, { status: 500 });
+        const { client, denied } = await reviewAccess();
+        if (denied) return denied;
+        const id = new URL(req.url).searchParams.get('id');
+        if (!id) return failure(400, 'กรุณาระบุรีวิวที่ต้องการลบ');
+        const { error, count } = await client.from('reviews').delete({ count: 'exact' }).eq('id', id);
+        if (error || count !== 1) return failure(403, 'ไม่พบรีวิวหรือบัญชีนี้ไม่มีสิทธิ์ลบ');
+        return NextResponse.json({ success: true, message: 'Deleted successfully' }, { headers });
+    } catch {
+        return failure(503, 'ลบรีวิวไม่สำเร็จ');
     }
 }

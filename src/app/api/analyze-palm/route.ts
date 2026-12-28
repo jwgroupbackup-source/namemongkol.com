@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { NextResponse } from 'next/server';
 import { withPaidService } from '@/lib/paidServiceServer';
 import { creditServiceKey } from '@/lib/creditServiceKey';
@@ -157,7 +158,7 @@ function normalizeAnalysisResult(raw: unknown) {
   }
 
   // Scores (love / career / health)
-  if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+  if (usesWorkerCredits()) {
     if (input.isValidHand === false || input.is_valid_hand === false) return { isValidHand: false };
     if (typeof input.summary !== 'string' || !input.summary.trim() || !input.scores || !input.line_analysis) return null;
   }
@@ -171,7 +172,7 @@ function normalizeAnalysisResult(raw: unknown) {
 
   // Line analysis
   const rawLineAnalysis = (input.line_analysis && typeof input.line_analysis === 'object' ? input.line_analysis : {}) as Record<string, unknown>;
-  if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && !Object.values(rawLineAnalysis).some(line =>
+  if (usesWorkerCredits() && !Object.values(rawLineAnalysis).some(line =>
     normalizeLineAnalysis(line, '')?.description.trim())) return null;
   const lifeLine = normalizeLineAnalysis(rawLineAnalysis.life_line, 'เส้นชีวิต') ?? { title: 'เส้นชีวิต', description: 'ไม่สามารถวิเคราะห์ได้จากภาพ', highlights: [] };
   const headLine = normalizeLineAnalysis(rawLineAnalysis.head_line, 'เส้นสมอง') ?? { title: 'เส้นสมอง', description: 'ไม่สามารถวิเคราะห์ได้จากภาพ', highlights: [] };
@@ -494,7 +495,7 @@ const lastRequestTimeByIp = new Map<string, number>();
 const MIN_REQUEST_INTERVAL = 12500; // 12.5 seconds between requests (Free tier: 5 RPM)
 
 function getClientIp(req: Request): string {
-  if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') return req.headers.get('cf-connecting-ip') || req.headers.get('x-nm-account') || 'unknown';
+  if (usesWorkerCredits()) return req.headers.get('cf-connecting-ip') || req.headers.get('x-nm-account') || 'unknown';
   const forwarded = req.headers.get('x-forwarded-for');
   if (!forwarded) return 'local';
   return forwarded.split(',')[0]?.trim() || 'local';
@@ -531,7 +532,7 @@ async function generateResult(req: Request) {
     const body = await req.json();
     const { imageBase64 } = body;
 
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && (typeof imageBase64 !== 'string'
+    if (usesWorkerCredits() && (typeof imageBase64 !== 'string'
       || imageBase64.length > 2_000_000 || !/^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/]+=*$/.test(imageBase64))) {
       return NextResponse.json({ error: 'กรุณาเลือกภาพลายมือใหม่อีกครั้ง' }, { status: 400 });
     }
@@ -604,7 +605,7 @@ async function generateResult(req: Request) {
                       data: base64Data,
                     },
                   },
-                  { text: process.env.NEXT_PUBLIC_CF_PREVIEW === '1'
+                  { text: usesWorkerCredits()
                     ? promptConfig.userPrompt + '\nหากไม่ใช่ภาพฝ่ามือหรืออ่านเส้นลายมือไม่ได้ ให้ตอบ {"isValidHand":false} เท่านั้น'
                     : promptConfig.userPrompt },
                 ],

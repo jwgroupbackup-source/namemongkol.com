@@ -26,10 +26,10 @@ const loginSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    // Create Supabase admin client for server-side auth
-    const supabaseAdmin = createClient(
+    // A password login never needs the service role.
+    const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL || '',
-      process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '',
       {
         auth: {
           autoRefreshToken: false,
@@ -116,7 +116,7 @@ export async function POST(request: NextRequest) {
     }
     
     // 5. Attempt login with Supabase
-    const { data, error: authError } = await supabaseAdmin.auth.signInWithPassword({
+    const { data, error: authError } = await supabase.auth.signInWithPassword({
       email,
       password,
     });
@@ -161,6 +161,7 @@ export async function POST(request: NextRequest) {
       { 
         status: 200,
         headers: {
+          'Cache-Control': 'private, no-store',
           'X-RateLimit-Remaining': RATE_LIMIT_CONFIGS.login.maxAttempts.toString(),
         },
       }

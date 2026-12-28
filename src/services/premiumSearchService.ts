@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { supabase } from '@/utils/supabase';
 import { confirmedDebit } from './confirmedDebit';
 import type { PremiumNameData } from '@/utils/premiumDataParser';
@@ -80,7 +81,7 @@ export const savePremiumUnlockHistoryIfEligible = async ({
     unlockedNames,
 }: SavePremiumUnlockHistoryParams): Promise<void> => {
     // The preview server handles tier checks and history as part of the debit request.
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') return;
+    if (usesWorkerCredits()) return;
     const tier = await getUserTier(userId);
     if (tier !== 'pro' && tier !== 'vvip') return;
 

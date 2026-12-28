@@ -9,6 +9,7 @@ import {
     activityService,
     activityUnavailable,
 } from '@/lib/memberActivityServer';
+import { adminServiceKey } from '@/lib/adminServiceKey';
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
     try {
@@ -30,7 +31,7 @@ export async function GET(request: Request) {
                 400,
                 'ช่วงวันที่ คำค้น หรือหมายเลขหน้าไม่ถูกต้อง (เลือกได้สูงสุด 365 วัน)',
             );
-        const service = activityService();
+        const service = activityService(await adminServiceKey());
         if (!service) return activityUnavailable();
         const { data, error } = await service.rpc('admin_returning_members', {
             p_date_from: query.from,

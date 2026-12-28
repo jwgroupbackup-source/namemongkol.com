@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { debitPreviewCredits } from '@/lib/previewDebit';
 import { topupHref } from '@/lib/topupDestination';
 import { withWallpaperTimeout } from '@/lib/wallpaperRequest';
@@ -26,7 +27,7 @@ export async function confirmedDebit(
         return { error: { message: 'ยอดเครดิตไม่เพียงพอหรือไม่ถูกต้อง' } };
     }
     try {
-        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+        if (usesWorkerCredits()) {
             return await debitPreviewCredits(service, userId, amount, balance, details);
         }
         const { data: { session }, error } = await supabase.auth.getSession();

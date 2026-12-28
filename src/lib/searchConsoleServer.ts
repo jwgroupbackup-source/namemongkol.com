@@ -1,4 +1,5 @@
 import 'server-only';
+import { adminServiceKey } from './adminServiceKey';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient } from '@/utils/supabaseServer';
 import { NextResponse } from 'next/server';
@@ -15,7 +16,7 @@ export async function gscAdmin() {
     const {data:profile,error:profileError} = await client.from('user_profiles').select('role').eq('id',user.id).maybeSingle();
     if(profileError) return {response:gscResponse({success:false,error:'ตรวจสอบสิทธิ์ไม่สำเร็จ'},503)};
     if(profile?.role!=='admin') return {response:gscResponse({success:false,error:'สำหรับผู้ดูแลระบบเท่านั้น'},403)};
-    const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const url=process.env.NEXT_PUBLIC_SUPABASE_URL,key=await adminServiceKey();
     if(!url||!key) return {response:gscResponse({success:false,error:'ระบบรายงานยังไม่พร้อม'},503)};
     return {user,service:createServiceClient(url,key,{auth:{persistSession:false,autoRefreshToken:false}})};
 }

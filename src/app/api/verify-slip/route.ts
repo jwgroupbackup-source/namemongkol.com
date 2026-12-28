@@ -4,13 +4,15 @@ import { createClient } from '@supabase/supabase-js';
 import { reportResponse } from '@/lib/comparisonReportServer';
 import { commerceService, completeVerifiedTopup, createTopupOrder } from '@/lib/commerceServer';
 import { pricingTierSchema } from '@/lib/commerce';
-import { parseVerifiedSlip, slipConditions, slipVerificationEndpoint } from '@/lib/slipVerification';
+import { SlipServiceError, verifyBankSlip } from '@/lib/bankSlipServer';
+import { checkoutDisabled } from '@/lib/topupDestination';
 
 function reportFailure(status: number, message: string) {
     return reportResponse({ success: false, message, error: message }, status);
 }
 
 export async function POST(request: Request) {
+    if (checkoutDisabled()) return reportFailure(403, 'กรุณาตรวจสอบสลิปที่เว็บไซต์หลัก');
     try {
         const token = request.headers.get('authorization')?.match(/^Bearer (.+)$/)?.[1];
         if (!token) return reportFailure(401, 'กรุณาเข้าสู่ระบบก่อนเติมเครดิต');
@@ -39,23 +41,8 @@ export async function POST(request: Request) {
         if (previousError) return reportFailure(503, 'ไม่สามารถตรวจสอบรายการเดิมได้');
         if (previous) return reportResponse({ success: true, data: { creditAmount: previous.credits, tierId: order.package_id, alreadyProcessed: true } });
         if (new Date(order.expires_at).getTime() <= Date.now()) return reportFailure(409, 'รายการชำระเงินหมดอายุ กรุณาเลือกแพ็กเกจอีกครั้ง');
-        const { data: settings, error: settingsError } = await service.from('app_settings').select('key,value').in('key', ['promptpay_number', 'promptpay_id', 'promptpay', 'promptpay_phone', 'promptpay_account']);
-        if (settingsError) return reportFailure(503, 'ไม่สามารถตรวจสอบบัญชีรับเงินได้');
-        const values = new Map((settings ?? []).map(row => [row.key, row.value]));
-        const promptpay = ['promptpay_number', 'promptpay_id', 'promptpay', 'promptpay_phone', 'promptpay_account'].map(key => values.get(key)).find(Boolean) ?? '';
-        const conditions = slipConditions(promptpay, order.amount_satang);
-        const secret = process.env.SLIP2GO_SECRET_KEY;
-        if (!secret) return reportFailure(503, 'ระบบตรวจสลิปยังไม่พร้อม กรุณาลองใหม่ภายหลัง');
-        const body = new FormData();
-        body.append('file', file, 'slip.jpg');
         const earliestTransfer = legacy ? Date.now() - 24 * 60 * 60_000 : new Date(order.created_at).getTime() - 5 * 60_000;
-        body.append('payload', JSON.stringify({ ...conditions, checkDate: { type: 'gte', date: new Date(earliestTransfer).toISOString() } }));
-        const response = await fetch(slipVerificationEndpoint(process.env.SLIP2GO_ENDPOINT), {
-            method: 'POST', headers: { Authorization: `Bearer ${secret}`, Accept: 'application/json' }, body,
-            signal: AbortSignal.timeout(20_000),
-        });
-        if (!response.ok) return reportFailure(502, 'ระบบธนาคารยังตรวจสอบสลิปไม่ได้ กรุณาลองรายการเดิมอีกครั้ง');
-        const verified = parseVerifiedSlip(await response.json(), order.amount_satang);
+        const verified = await verifyBankSlip(file, earliestTransfer, order.amount_satang);
         const fileHash = createHash('sha256').update(Buffer.from(await file.arrayBuffer())).digest('hex');
         const result = await completeVerifiedTopup({
             userId: user.id, orderId: order.id, reference: verified.reference,
@@ -65,6 +52,7 @@ export async function POST(request: Request) {
         });
         return reportResponse({ success: true, data: { creditAmount: result.credits, tierId: order.package_id, alreadyProcessed: result.already_processed } });
     } catch (error) {
+        if (error instanceof SlipServiceError) return reportFailure(error.status, error.message);
         console.error('[verify-slip]', error instanceof Error ? error.message : 'verification failed');
         return reportFailure(400, error instanceof Error ? error.message : 'ตรวจสอบไม่สำเร็จ กรุณาลองรายการเดิมอีกครั้ง');
     }

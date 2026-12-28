@@ -5,7 +5,7 @@ import { createAuthedClient } from './sessionClient';
 export async function requireAdminRead() {
     const supabase = await createAuthedClient();
     const { data: { user }, error } = await supabase.auth.getUser();
-    if (error || !user) return { denied: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
+    if (error || !user || user.is_anonymous) return { denied: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
 
     const profile = await supabase.from('user_profiles').select('role').eq('id', user.id).single();
     if (profile.error || profile.data?.role !== 'admin') {

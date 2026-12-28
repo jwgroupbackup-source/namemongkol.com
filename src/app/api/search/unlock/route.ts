@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { z } from 'zod';
 import { thaksaConfig, type DayKey } from '@/data/thaksa';
 import { createAuthedClient } from '@/lib/sessionClient';
@@ -29,7 +30,7 @@ function reply(status: number, payload: Record<string, unknown>) {
 const activeUnlocks = new Set<string>();
 
 export async function POST(request: Request) {
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1') return reply(404, { code: 'DISABLED' });
+    if (!usesWorkerCredits()) return reply(404, { code: 'DISABLED' });
     if (request.headers.get('origin') !== new URL(request.url).origin ||
         !/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) {
         return reply(403, { code: 'INVALID_ORIGIN' });

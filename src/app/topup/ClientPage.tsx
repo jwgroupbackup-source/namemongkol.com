@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { createPromptPayCheckoutSession, verifyPromptPayTransaction } from '@/app/actions/stripe';
 import ManualPaymentModal from '@/components/ManualPaymentModal';
 import { trackEvent } from '@/lib/analytics';
+import { productionTopupUrl } from '@/lib/topupDestination';
 
 
 interface PricingTier {
@@ -209,7 +210,9 @@ export default function TopUpPage({ gateway, promptpayNumber }: TopUpPageProps) 
                             เติมเครดิตเพื่อใช้งาน
                         </h1>
                         <p className="text-[#5a5a82] text-sm md:text-lg max-w-2xl mx-auto px-1 sm:px-4 leading-relaxed">
-                            เลือกแพ็กเกจเครดิตที่คุ้มค่าสำหรับคุณ เพื่อใช้งานบริการวิเคราะห์ชื่อมงคลขั้นสูงและบริการอื่นๆ
+                            {gateway === 'preview'
+                                ? 'เว็บทดลองแสดงแพ็กเกจให้ดูก่อน เมื่อพร้อมชำระเงิน กรุณาเลือกแพ็กเกจที่เว็บไซต์หลัก'
+                                : 'เลือกแพ็กเกจเครดิตที่คุ้มค่าสำหรับคุณ เพื่อใช้งานบริการวิเคราะห์ชื่อมงคลขั้นสูงและบริการอื่นๆ'}
                         </p>
                     </div>
 
@@ -251,7 +254,11 @@ export default function TopUpPage({ gateway, promptpayNumber }: TopUpPageProps) 
                                 </div>
 
                                 <div className="mt-auto">
-                                    {paymentMode === 'stripe' ? (
+                                    {gateway === 'preview' ? (
+                                        <a href={productionTopupUrl} className="flex min-h-12 w-full items-center justify-center rounded-xl bg-amber-400 px-4 py-3 font-bold text-slate-950 hover:bg-amber-300">
+                                            เติมเครดิตที่เว็บหลัก
+                                        </a>
+                                    ) : paymentMode === 'stripe' ? (
                                         <button
                                             type="button"
                                             onClick={() => handleSelectTier(tier)}

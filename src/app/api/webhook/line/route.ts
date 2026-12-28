@@ -1,381 +1,146 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { validateSignature, type WebhookEvent } from '@line/bot-sdk';
+import { createHash, randomUUID } from 'node:crypto';
+import { commerceService, completeVerifiedTopup, createTopupOrder } from '@/lib/commerceServer';
+import { verifyBankSlip } from '@/lib/bankSlipServer';
+import { checkoutDisabled } from '@/lib/topupDestination';
 
-import { type NextRequest, NextResponse } from 'next/server';
-import {
-    Client,
-    validateSignature,
-    WebhookEvent,
-} from '@line/bot-sdk';
-import axios from 'axios';
-import { createClient } from '@supabase/supabase-js';
-import { createHash } from 'crypto';
+const messageEndpoint = 'https://api.line.me/v2/bot/message';
+const maxSlipSize = 8 * 1024 * 1024;
 
-// Setup LINE SDK
-// Setup LINE SDK
-const config = {
-    channelAccessToken: process.env.CHANNEL_ACCESS_TOKEN || 'DUMMY_TOKEN_FOR_BUILD',
-    channelSecret: process.env.CHANNEL_SECRET || 'DUMMY_SECRET_FOR_BUILD',
-};
-const client = new Client(config);
-
-function writeWebhookLog(level: 'INFO' | 'ERROR', message: string, details?: Record<string, unknown>) {
-    const payload = {
-        scope: 'line-webhook',
-        level,
-        message,
-        ...(details ? { details } : {}),
-        timestamp: new Date().toISOString(),
-    };
-    const line = `${JSON.stringify(payload)}\n`;
-
-    if (level === 'ERROR') {
-        process.stderr.write(line);
-        return;
-    }
-
-    process.stdout.write(line);
+// Fetch and Blob run on both Workers and Node. Don't retain a request's
+// credentials in a module-level SDK client or log the bank response.
+async function lineRequest(url: string, accessToken: string, payload?: Record<string, unknown>) {
+    const response = await fetch(url, {
+        method: payload ? 'POST' : 'GET',
+        headers: { Authorization: `Bearer ${accessToken}`, ...(payload && { 'Content-Type': 'application/json' }) },
+        body: payload && JSON.stringify(payload),
+        redirect: 'error',
+        signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error('LINE request failed');
+    return response;
 }
 
-async function replyWithDiagnostics(
-    replyToken: string,
-    message: string,
-    context: Record<string, unknown>
-) {
-    try {
-        await client.replyMessage(replyToken, {
-            type: 'text',
-            text: message,
-        });
-        writeWebhookLog('INFO', 'LINE replyMessage succeeded', context);
-    } catch (error) {
-        writeWebhookLog('ERROR', 'LINE replyMessage failed', {
-            ...context,
-            error: error instanceof Error ? error.message : String(error),
-        });
-        throw error;
-    }
-}
-
-// Pricing Tiers (Synced with TopUpPage)
-const PRICING_TIERS = [
-    { credits: 500, price: 399, name: 'Fortune Seeker' },
-    { credits: 150, price: 139, name: 'Pro Value' },
-    { credits: 100, price: 1, name: 'Starter Pack' },
-];
-
-function calculateCredits(amount: number): { credits: number, tierName: string | null } {
-    const tier = PRICING_TIERS.find(t => Math.abs(t.price - amount) < 0.5);
-    if (tier) {
-        return { credits: tier.credits, tierName: tier.name };
-    }
-    return { credits: Math.floor(amount), tierName: null };
-}
-
-export async function POST(req: NextRequest) {
+export async function POST(req: Request) {
+    if (checkoutDisabled()) return Response.json({ success: false }, { status: 403 });
+    const channelSecret = process.env.CHANNEL_SECRET;
+    const accessToken = process.env.CHANNEL_ACCESS_TOKEN;
+    if (!channelSecret || !accessToken) return Response.json({ success: false }, { status: 503 });
     const body = await req.text();
-    const signature = req.headers.get('x-line-signature') as string;
-
-    writeWebhookLog('INFO', 'Received webhook request', {
-        hasSignature: Boolean(signature),
-        userAgent: req.headers.get('user-agent') || 'unknown',
-    });
-
-    if (!config.channelSecret || !signature) {
-        writeWebhookLog('ERROR', 'Missing channel secret or signature', {
-            hasChannelSecret: Boolean(config.channelSecret),
-            hasSignature: Boolean(signature),
-        });
-        return NextResponse.json({ message: 'Missing channel secret or signature' }, { status: 400 });
+    const signature = req.headers.get('x-line-signature');
+    if (!signature || !validateSignature(body, channelSecret, signature)) {
+        return Response.json({ success: false }, { status: 403 });
     }
-
+    let events: WebhookEvent[];
     try {
-        if (!validateSignature(body, config.channelSecret, signature)) {
-            writeWebhookLog('ERROR', 'Invalid LINE signature');
-            return NextResponse.json({ message: 'Invalid signature' }, { status: 403 });
-        }
-    } catch (e) {
-        writeWebhookLog('ERROR', 'Signature validation exception', {
-            error: e instanceof Error ? e.message : String(e),
-        });
-        return NextResponse.json({ message: 'Signature validation failed' }, { status: 403 });
+        events = JSON.parse(body)?.events;
+        if (!Array.isArray(events)) throw new Error();
+    } catch {
+        return Response.json({ success: false }, { status: 400 });
     }
-
-    const data = JSON.parse(body);
-    const events: WebhookEvent[] = data.events;
-
-    writeWebhookLog('INFO', 'Validated webhook request', {
-        eventCount: Array.isArray(events) ? events.length : 0,
-        eventTypes: Array.isArray(events) ? events.map((event) => event.type) : [],
-    });
-
     try {
-        await Promise.all(events.map(handleEvent));
-        return NextResponse.json({ message: 'OK' });
-    } catch (err) {
-        writeWebhookLog('ERROR', 'Unhandled error processing events', {
-            error: err instanceof Error ? err.message : String(err),
-        });
-        return NextResponse.json({ message: 'Error processing events' }, { status: 500 });
+        // Process sequentially so image downloads don't exhaust Worker memory.
+        for (const event of events) await handleEvent(event, accessToken);
+        return Response.json({ message: 'OK' });
+    } catch {
+        return Response.json({ success: false }, { status: 500 });
     }
 }
 
-async function handleEvent(event: WebhookEvent) {
-    // Interface for RPC response
-    interface LinkEmailResult {
-        success: boolean;
-        message: string;
-    }
-
-    // Handle Follow event — welcome new LINE friend
-    if (event.type === 'follow') {
-        const lineUserId = event.source.userId;
-        writeWebhookLog('INFO', 'Handling follow event', {
-            lineUserId: lineUserId || 'missing',
-        });
-        if (!lineUserId) return;
-
-        try {
-            await replyWithDiagnostics(
-                event.replyToken,
-                'ขอบคุณที่เพิ่มเพื่อน NameMongkol! 🎉\n\nหากต้องการเติมเครดิต สามารถส่งรูปสลิปมาได้เลยครับ\n🔗 https://www.namemongkol.com',
-                { eventType: 'follow', lineUserId, replyType: 'welcome' }
-            );
-        } catch (err) {
-            writeWebhookLog('ERROR', 'Error handling follow event', {
-                lineUserId,
-                error: err instanceof Error ? err.message : String(err),
-            });
-        }
-        return;
-    }
-
-    // Handle Text Message (for Email Linking)
-    if (event.type === 'message' && event.message.type === 'text') {
-        const text = event.message.text.trim();
-        const lineUserId = event.source.userId;
-        const replyToken = event.replyToken;
-
-        // Simple Email Regex
-        const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-        if (emailRegex.test(text) && lineUserId) {
-            try {
-                // Call RPC to link email
-                const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-                const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-                const supabase = createClient(supabaseUrl, supabaseKey);
-
-                const { data, error } = await supabase.rpc('link_line_id_by_email', {
-                    email_input: text,
-                    line_id_input: lineUserId
-                });
-
-                // Cast data to expected type
-                const result = data as LinkEmailResult;
-
-                if (error || !result?.success) {
-                    console.error('Link email error:', error || result);
-                    await client.replyMessage(replyToken, {
-                        type: 'text',
-                        text: '❌ ไม่พบอีเมลนี้ในระบบ หรือเกิดข้อผิดพลาด\nโปรดตรวจสอบว่าสะกดถูกต้อง และสมัครสมาชิกบนหน้าเว็บแล้ว'
-                    });
-                } else {
-                    await client.replyMessage(replyToken, {
-                        type: 'text',
-                        text: '✅ ผูกบัญชีสำเร็จ! \nคุณสามารถส่งรูปสลิปเพื่อเติมเครดิตได้ทันทีครับ'
-                    });
-                }
-            } catch (err) {
-                console.error('Error linking email:', err);
-                await client.replyMessage(replyToken, { type: 'text', text: '❌ เกิดข้อผิดพลาดในการเชื่อมต่อระบบ' });
-            }
-        }
-        return;
-    }
-
-    if (event.type !== 'message' || event.message.type !== 'image') {
-        return;
-    }
-
+async function handleEvent(event: WebhookEvent, accessToken: string) {
+    if (event.type !== 'follow' && event.type !== 'message') return;
+    // Do not link accounts, read slips or return payment information in groups.
+    if (event.source.type !== 'user' || !event.source.userId) return;
     const lineUserId = event.source.userId;
-    if (!lineUserId) return;
-    const replyToken = event.replyToken;
-
-    try {
-        // 1. Connect Supabase
-        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-        const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
-        const supabase = createClient(supabaseUrl, supabaseKey);
-
-        // ... (lines 121-149 omitted for brevity, keeping existing logic) ...
-        // 2. Get Image Content
-        const messageId = event.message.id;
-        const stream = await client.getMessageContent(messageId);
-        const chunks: any[] = [];
-        for await (const chunk of stream) {
-            chunks.push(chunk);
-        }
-        const buffer = Buffer.concat(chunks);
-
-        // 3. Check Local Duplicate (File Hash) - SAVE SLIP2GO QUOTA
-        const fileHash = createHash('sha256').update(buffer).digest('hex');
-
-        // Note: We check if ANY slip with this hash exists. 
-        // If you want to allow re-uploading the same slip IF the previous attempt failed, you'd check status.
-        // But assuming 'slips' table stores successful transactions, finding it means it was used.
-        const { data: duplicateByHash } = await supabase
-            .from('slips')
-            .select('id, created_at')
-            .eq('file_hash', fileHash)
-            .maybeSingle();
-
-        if (duplicateByHash) {
-            console.log(`Duplicate slip detected by hash: ${fileHash}`);
-            await client.replyMessage(replyToken, {
-                type: 'text',
-                text: '⚠️ รูปภาพสลิปนี้ถูกใช้งานไปแล้ว (ตรวจสอบพบซ้ำในระบบ)'
-            });
-            return; // EXIT HERE to save quota
-        }
-
-        // 4. Find User
-        console.log(`Looking up user for LINE ID: ${lineUserId}`);
-        // Use RPC to bypass RLS policies and cast result
-        // Define interface for user lookup result
-        interface UserLookupResult {
-            id: string;
-            credits: number;
-        }
-
-        const { data: userRaw, error: userError } = await supabase
-            .rpc('get_user_by_line_id', { line_id_input: lineUserId })
-            .maybeSingle();
-
-        const user = userRaw as UserLookupResult;
-
-        console.log('User lookup result:', user ? 'Found' : 'Not Found', userError ? userError.message : 'No Error');
-
-        if (userError || !user) {
-            await client.replyMessage(replyToken, {
-                type: 'text',
-                text: `⚠️ ไม่พบข้อมูลบัญชีที่เชื่อมต่อกับ LINE นี้\n🆔 LINE ID ของคุณคือ: ${lineUserId}\n\nกรุณาแจ้ง Admin เพื่อทำการผูกบัญชี หรือพิมพ์ อีเมล เพื่อเชื่อมต่ออัตโนมัติ`
-            });
-            return;
-        }
-
-        // 5. Call Slip2Go (Quota will be used here)
-        const secretKey = process.env.SLIP2GO_SECRET_KEY || '';
-        const slipEndpoint = process.env.SLIP2GO_ENDPOINT || 'https://connect.slip2go.com/api/verify-slip/qr-image/info';
-        const mimeType = 'image/jpeg';
-
-        const fd = new FormData();
-        fd.append('file', new Blob([buffer], { type: mimeType }), 'slip.jpg');
-
-        console.log(`Verifying slip from ${lineUserId}...`);
-        const slipRes = await axios.post(slipEndpoint, fd, {
-            headers: { Authorization: `Bearer ${secretKey}` }
-        });
-        const slipData = slipRes.data;
-        console.log('Slip2Go Response:', JSON.stringify(slipData));
-
-        const isValid = (slipData.status === 200 || slipData.status === 'success') && (slipData.data || slipData.amount);
-        if (!isValid) {
-            await client.replyMessage(replyToken, {
-                type: 'text',
-                text: '❌ สลิปไม่ถูกต้อง หรือไม่สามารถตรวจสอบได้'
-            });
-            return;
-        }
-
-        const amount = Number(slipData.data?.amount || slipData.amount || 0);
-        const transRef = (slipData.data?.transRef || slipData.data?.sendingBank || slipRefFromData(slipData))?.toString();
-
-        if (!transRef) {
-            await client.replyMessage(replyToken, { type: 'text', text: '❌ ไม่พบเลขที่รายการในสลิป' });
-            return;
-        }
-
-        // 6. Check Duplicate by Transaction ID (Double Check)
-        // If user took a NEW PHOTO of the SAME SLIP, hash check fails, but Trans ID check passes.
-        const { data: duplicateByRef } = await supabase
-            .from('slips')
-            .select('id')
-            .eq('trans_id', transRef)
-            .maybeSingle();
-
-        if (duplicateByRef) {
-            await client.replyMessage(replyToken, {
-                type: 'text',
-                text: '⚠️ สลิปนี้ถูกใช้งานไปแล้ว (รหัสรายการซ้ำ)'
-            });
-            return;
-        }
-
-        // 7. Calculate & Add Credits
-        const { credits, tierName } = calculateCredits(amount);
-
-        // 7.1 Insert Slip Record
-        const { error: insertSlipError } = await supabase.from('slips').insert({
-            trans_id: transRef,
-            amount: amount,
-            sender_name: slipData.data?.sender?.account?.name || 'LINE User',
-            slip_ref: transRef,
-            file_hash: fileHash,
-            user_id: user.id
-        });
-
-        if (insertSlipError) {
-            console.error('Failed to insert slip', insertSlipError);
-            // Verify urgency?
-        }
-
-        // 7.2 Update User Credit
-        const { error: updateCreditError } = await supabase
-            .from('user_profiles')
-            .update({ credits: (user.credits || 0) + credits })
-            .eq('id', user.id);
-
-        if (updateCreditError) {
-            console.error('Failed to update credits', updateCreditError);
-            await client.replyMessage(replyToken, {
-                type: 'text',
-                text: '❌ เกิดข้อผิดพลาดในการเติมเครดิต โปรดติดต่อแอดมิน'
-            });
-            return;
-        }
-
-        // 8. Reply Success
-        const packageName = tierName ? `📦 แพ็กเกจ: ${tierName}` : '';
-        const bonusText = (credits > amount) ? `(แถม ${credits - amount} เครดิต!)` : '';
-
-        await client.replyMessage(replyToken, {
-            type: 'text',
-            text: `✅ ตรวจสอบสลิปเรียบร้อย\n💰 ยอดเงิน: ${amount} บาท\n💎 ได้รับ: ${credits} เครดิต ${bonusText}\n${packageName}\n\nขอบคุณที่ใช้บริการครับ 🙏`
-        });
-
-        // 9. Notify Admin
-        console.log('--- STARTING ADMIN NOTIFICATION ---');
-        const ADMIN_LINE_ID = 'Ub8d2e90e5c8d8628bfa13b0f25326a48';
-        try {
-            console.log(`Sending to Admin: ${ADMIN_LINE_ID}`);
-            await client.pushMessage(ADMIN_LINE_ID, {
-                type: 'text',
-                text: `🔔 NEW SLIP RECEIVED\n\n👤 Sender: ${slipData.data?.sender?.account?.name || 'Unknown'}\n🆔 Line ID: ${lineUserId}\n💰 Amount: ${amount}\n💎 Credits: ${credits}\n🧾 Ref: ${transRef}`
-            });
-            console.log('✅ Admin notification sent successfully');
-        } catch (adminErr) {
-            console.error('❌ Failed to notify admin:', adminErr);
-        }
-        console.log('--- END ADMIN NOTIFICATION ---');
-
-    } catch (e) {
-        console.error('Error handling event', e);
-        try {
-            await client.replyMessage(replyToken, { type: 'text', text: '❌ เกิดข้อผิดพลาดในระบบ' });
-        } catch { }
+    const reply = (text: string) => lineRequest(`${messageEndpoint}/reply`, accessToken, {
+        replyToken: event.replyToken, messages: [{ type: 'text', text }],
+    });
+    if (event.type === 'follow') {
+        await reply('ขอบคุณที่เพิ่มเพื่อน NameMongkol! 🎉\nบัญชีที่ยืนยัน LINE แล้วส่งสลิปเพื่อเติมเครดิตได้ หรือเติมเครดิตที่ https://www.namemongkol.com/topup');
+        return;
     }
-}
-
-function slipRefFromData(data: any) {
-    return data?.transRef || data?.result?.refNo || data?.data?.transRef;
+    if (event.message.type === 'text') {
+        const email = event.message.text.trim();
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return;
+        await reply('เพื่อความปลอดภัย ระบบไม่ผูกบัญชีด้วยอีเมลในแชต กรุณาเข้าสู่ระบบและเติมเครดิตที่ https://www.namemongkol.com/topup');
+        return;
+    }
+    if (event.message.type !== 'image') return;
+    const service = commerceService();
+    const { data: member, error } = await service.from('user_profiles').select('id')
+        .eq('line_user_id', lineUserId).not('line_verified_at', 'is', null).maybeSingle();
+    if (error) throw new Error('Unable to check LINE account');
+    if (!member?.id) {
+        await reply('ยังไม่พบบัญชีที่ยืนยัน LINE แล้ว กรุณาเข้าสู่ระบบและเติมเครดิตที่ https://www.namemongkol.com/topup');
+        return;
+    }
+    if (!process.env.SLIP2GO_SECRET_KEY) {
+        await reply('ระบบตรวจสลิปยังไม่พร้อม กรุณาลองใหม่ภายหลัง');
+        return;
+    }
+    const response = await lineRequest(
+        `https://api-data.line.me/v2/bot/message/${encodeURIComponent(event.message.id)}/content`,
+        accessToken,
+    );
+    if (Number(response.headers.get('content-length')) > maxSlipSize) {
+        await response.body?.cancel();
+        await reply('กรุณาส่งรูปสลิปขนาดไม่เกิน 8 MB');
+        return;
+    }
+    const file = await response.blob();
+    if (!file.size || file.size > maxSlipSize) {
+        await reply('กรุณาส่งรูปสลิปขนาดไม่เกิน 8 MB');
+        return;
+    }
+    const hash = createHash('sha256').update(new Uint8Array(await file.arrayBuffer())).digest('hex');
+    // Also cover older slips from before payment_history enforced uniqueness.
+    const alreadySeen = async (key: 'file_hash' | 'slip_ref', value: string) => {
+        const { data, error } = await service.from('slips').select('id').eq(key, value).limit(1).maybeSingle();
+        if (error) throw new Error('Slip lookup failed');
+        return Boolean(data);
+    };
+    if (await alreadySeen('file_hash', hash)) {
+        await reply('สลิปนี้ถูกใช้งานแล้ว กรุณาตรวจสอบยอดเครดิตในบัญชี');
+        return;
+    }
+    const verified = await verifyBankSlip(file, Date.now() - 24 * 60 * 60_000).catch(() => null);
+    if (!verified) {
+        await reply('ไม่สามารถยืนยันสลิปได้ กรุณาตรวจสอบบัญชีผู้รับและวันที่โอน หรือลองใหม่ภายหลัง');
+        return;
+    }
+    if (await alreadySeen('slip_ref', verified.reference)) {
+        await reply('สลิปนี้ถูกใช้งานแล้ว กรุณาตรวจสอบยอดเครดิตในบัญชี');
+        return;
+    }
+    const amount = verified.amountSatang / 100;
+    const { data: tier, error: pricingError } = await service.from('pricing_tiers')
+        .select('id').eq('price', amount).maybeSingle();
+    if (pricingError || !tier) {
+        await reply('ยอดโอนไม่ตรงกับแพ็กเกจที่เปิดขาย กรุณาติดต่อแอดมินพร้อมสลิป');
+        return;
+    }
+    const order = await createTopupOrder(member.id, tier.id, 'slip2go');
+    if (verified.amountSatang !== order.amount_satang) {
+        await reply('ราคาแพ็กเกจมีการเปลี่ยนแปลง กรุณาติดต่อแอดมินพร้อมสลิป');
+        return;
+    }
+    // The same database transaction as web checkout owns deduplication,
+    // credit balance, membership tier, payment record and slip insertion.
+    const result = await completeVerifiedTopup({
+        userId: member.id, orderId: order.id, reference: verified.reference,
+        amountSatang: verified.amountSatang, gateway: 'slip2go',
+        isTest: process.env.VERCEL_ENV === 'preview' || process.env.NODE_ENV !== 'production',
+        slip: {
+            trans_id: randomUUID(), file_hash: hash, slip_ref: verified.reference,
+            sender_name: verified.senderName,
+        },
+    });
+    await reply(`✅ ตรวจสอบสลิปเรียบร้อย\n💰 ยอดเงิน ${amount} บาท\n💎 ได้รับ ${result.credits} เครดิต\n📦 แพ็กเกจ ${order.name}\nขอบคุณที่ใช้บริการครับ 🙏`);
+    const admin = process.env.LINE_ADMIN_USER_ID;
+    if (admin && !result.already_processed) {
+        await lineRequest(`${messageEndpoint}/push`, accessToken, {
+            to: admin,
+            messages: [{ type: 'text', text: `แจ้งโอนผ่าน LINE สำเร็จ\nยอดเงิน ${amount} บาท\nเครดิต ${result.credits}\nรายการ ${result.transaction_id}` }],
+        }).catch(() => console.error('[line-webhook] admin notification failed'));
+    }
 }

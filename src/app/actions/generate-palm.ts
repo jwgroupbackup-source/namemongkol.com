@@ -1,8 +1,11 @@
 'use server';
 
 import { getPalmGenerationPrompt } from '@/lib/palm-prompt';
+import { requireAdminRead } from '@/lib/adminRead';
 
 export async function generatePalmImageAction(formData: FormData) {
+  const { denied } = await requireAdminRead();
+  if (denied) throw new Error('เฉพาะผู้ดูแลระบบที่เข้าสู่ระบบแล้ว');
   const gender = (formData.get('gender') as string) || 'neutral';
 
   const apiKey = process.env.OPENAI_API_KEY;

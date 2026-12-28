@@ -1,5 +1,6 @@
 'use client';
 
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { RelatedProduct } from '@/components/shop/RelatedProduct';
 import {
@@ -34,7 +35,7 @@ import { LOADING_MESSAGES } from '@/data/auraAnalysis';
 import { AuraCosmicBackground } from '@/components/AuraCosmicBackground';
 
 const AURA_ANALYSIS_COST = paidAnalysisCosts.aura;
-const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+const isPreview = usesWorkerCredits();
 const COOLDOWN_SECONDS = 30;
 
 // ---------------------------------------------------------------------------
@@ -195,7 +196,7 @@ export default function ClientPage() {
                     customClass: { popup: 'rounded-2xl border border-amber-500/20' },
                 });
                 if (topupResult.isConfirmed) {
-                    if (isPreview) window.location.assign('https://www.namemongkol.com/topup');
+                    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') window.location.assign('https://www.namemongkol.com/topup');
                     else router.push('/topup');
                 }
                 inFlightRef.current = false;

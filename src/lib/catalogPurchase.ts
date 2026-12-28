@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { submitPurchase } from './previewPurchase';
 
 export { topupHref as catalogTopupUrl } from './topupDestination';
@@ -33,7 +34,7 @@ export function catalogPurchaseConflict(request: Request, userId: string, cost: 
     const account = request.headers.get('X-NM-Account');
     const confirmedCost = request.headers.get('X-NM-Confirmed-Cost');
     // Older main-site clients may still be open during deployment.
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1' && account === null && confirmedCost === null) return;
+    if (!usesWorkerCredits() && account === null && confirmedCost === null) return;
     if (account !== userId || confirmedCost !== String(cost)) {
         return Response.json({
             success: false,

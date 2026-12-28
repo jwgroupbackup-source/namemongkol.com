@@ -76,7 +76,7 @@ describe('admin premium names authorization', () => {
         mocks.getProfile.mockResolvedValue({ data: { role: 'admin' }, error: null });
         const update = vi.fn((payload: Record<string, unknown>) => {
             void payload;
-            return { eq: vi.fn(async () => ({ error: null })) };
+            return { eq: vi.fn(async () => ({ error: null, count: 1 })) };
         });
         mocks.serviceFrom.mockImplementation((table: string) => {
             if (table === 'premium_names') {
@@ -113,7 +113,7 @@ describe('admin premium names authorization', () => {
             pronunciation_status: 'draft',
             meaning_draft: 'เป็นที่รัก',
             meaning_status: 'draft',
-        }));
+        }), { count: 'exact' });
         const updatePayload = update.mock.calls[0]?.[0];
         expect(updatePayload).not.toHaveProperty('pronunciation');
         expect(updatePayload).not.toHaveProperty('meaning');

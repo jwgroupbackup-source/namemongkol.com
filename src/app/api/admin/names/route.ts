@@ -4,6 +4,7 @@ import { expireNameVisibility } from '@/lib/publicNameInvalidation';
 import { revalidateNameTableArticles } from '@/lib/articleNameTableCache';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { createClient } from '@/utils/supabaseServer';
+import { adminServiceKey } from '@/lib/adminServiceKey';
 import { thaksaConfig, type DayKey } from '@/data/thaksa';
 import { isThaiNameInitial } from '@/data/thaiInitials';
 import {
@@ -120,14 +121,16 @@ async function requireAdmin(supabase: any) {
     return { user };
 }
 
-async function getGeminiApiKey() {
+async function getGeminiApiKey(session: Awaited<ReturnType<typeof createClient>>) {
     if (process.env.GEMINI_API_KEY?.trim()) return process.env.GEMINI_API_KEY.trim();
 
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!url || !key) return null;
-
-    const service = createServiceClient(url, key, { auth: { persistSession: false } });
+    let service = session;
+    if (process.env.NEXT_PUBLIC_CF_STAGING !== '1') {
+        const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+        const key = await adminServiceKey();
+        if (!url || !key) return null;
+        service = createServiceClient(url, key, { auth: { persistSession: false } });
+    }
     const { data } = await service
         .from('app_secrets')
         .select('value')
@@ -175,7 +178,7 @@ async function generateMeaningDrafts(supabase: any, ids?: string[]) {
 
     if (eligible.length === 0) return { processed: rows.length, drafted: 0, blocked: blocked.length };
 
-    const apiKey = await getGeminiApiKey();
+    const apiKey = await getGeminiApiKey(supabase);
     if (!apiKey) throw new Error('Gemini API key is not configured');
 
     const model = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash-lite';

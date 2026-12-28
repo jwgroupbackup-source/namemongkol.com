@@ -34,9 +34,8 @@ export async function activityAuth() {
     } = await client.auth.getUser();
     return { client, user: !error && user && !user.is_anonymous ? user : null };
 }
-export function activityService() {
-    const url = process.env.NEXT_PUBLIC_SUPABASE_URL,
-        key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+export function activityService(key = process.env.NEXT_PUBLIC_CF_STAGING === '1' ? undefined : process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
     return url && key
         ? createServiceClient(url, key, {
               auth: { persistSession: false, autoRefreshToken: false },

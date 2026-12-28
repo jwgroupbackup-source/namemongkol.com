@@ -1,5 +1,6 @@
 'use client';
 
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import ReviewBadge from '@/components/ReviewBadge';
 import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
@@ -255,7 +256,7 @@ export function NameRow({ name, englishName, englishNameStatus, englishNameSourc
     );
 }
 
-const isCloudflarePreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+const isCloudflarePreview = usesWorkerCredits();
 const unknownCharge = 'ยังยืนยันการหักเครดิตไม่ได้ กรุณาตรวจสอบยอดเครดิตก่อนทำรายการอีกครั้ง';
 const purchaseErrors: Record<string, string> = {
     PURCHASE_IN_PROGRESS: purchaseInProgress,
@@ -700,12 +701,12 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
             if (latestCredits < UNLOCK_COST) {
                 const result = await Swal.fire({
                     title: 'เครดิตไม่เพียงพอ',
-                    text: isCloudflarePreview
+                    text: process.env.NEXT_PUBLIC_CF_PREVIEW === '1'
                         ? `ต้องใช้ ${UNLOCK_COST} เครดิต คุณมี ${latestCredits} เครดิต สามารถเติมเครดิตได้ที่เว็บไซต์หลัก`
                         : `การปลดล็อกต้องใช้ ${UNLOCK_COST} เครดิต กดเพื่อเติมเงิน`,
                     icon: 'warning',
                     showCancelButton: true,
-                    confirmButtonText: isCloudflarePreview ? 'ไปเติมเครดิตที่เว็บหลัก' : 'เติมเครดิต',
+                    confirmButtonText: process.env.NEXT_PUBLIC_CF_PREVIEW === '1' ? 'ไปเติมเครดิตที่เว็บหลัก' : 'เติมเครดิต',
                     cancelButtonText: 'ยกเลิก',
                     background: '#1e293b',
                     color: '#fff',
@@ -714,7 +715,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                     customClass: { popup: 'rounded-2xl', confirmButton: 'rounded-xl', cancelButton: 'rounded-xl' }
                 });
                 if (result.isConfirmed) {
-                    if (isCloudflarePreview) window.location.assign('https://www.namemongkol.com/topup');
+                    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') window.location.assign('https://www.namemongkol.com/topup');
                     else router.push('/topup');
                 }
                 return;

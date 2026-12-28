@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { createHash } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { reportAuth, reportFailure, reportResponse } from './comparisonReportServer';
@@ -16,7 +17,7 @@ const selection = 'id,user_id,input,snapshot,unlocked_at,context';
 // Read the dedicated Worker binding only after authentication. Other preview
 // routes must continue to use their anonymous or session-scoped clients.
 async function premiumAnalysisService() {
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1') return commerceService();
+    if (!usesWorkerCredits()) return commerceService();
     const key = await creditServiceKey();
     if (!key) throw new Error('Premium service unavailable');
     return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
@@ -28,7 +29,7 @@ export async function runPremiumAnalysis(request: Request) {
     try {
         const { user } = await reportAuth();
         if (!user || user.is_anonymous) return reportFailure(401, 'กรุณาเข้าสู่ระบบ');
-        const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+        const preview = usesWorkerCredits();
         if (preview && request.headers.get('x-nm-account') !== user.id) {
             return reportFailure(409, 'บัญชีที่เข้าสู่ระบบเปลี่ยนไป กรุณาตรวจสอบบัญชีแล้วยืนยันอีกครั้ง');
         }

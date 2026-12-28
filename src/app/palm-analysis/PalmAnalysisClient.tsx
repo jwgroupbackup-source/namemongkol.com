@@ -1,5 +1,6 @@
 'use client';
 
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import PalmScanner from '@/components/palm-analysis/PalmScanner';
@@ -10,7 +11,7 @@ import { getEffectiveCredits } from '@/utils/credits';
 import { paidAnalysisCosts, submitPaidAnalysis } from '@/lib/paidAnalysis';
 
 const PALM_ANALYSIS_COST = paidAnalysisCosts.palm;
-const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+const isPreview = usesWorkerCredits();
 
 // Compress image adaptively to reduce Gemini API token usage and speed up processing.
 // Strategy: resize first, then lower JPEG quality/width until payload is near target size.
@@ -299,7 +300,7 @@ export default function PalmAnalysisClient() {
           customClass: { popup: 'rounded-2xl border border-[#ddddf0] shadow-xl' },
         });
         if (topupResult.isConfirmed) {
-          if (isPreview) window.location.assign('https://www.namemongkol.com/topup');
+          if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') window.location.assign('https://www.namemongkol.com/topup');
           else router.push('/topup');
         }
         return;

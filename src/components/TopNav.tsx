@@ -144,7 +144,8 @@ export const TopNav = () => {
     }, [isDesktop]);
 
     const handleLogout = async () => {
-        await supabase.auth.signOut(process.env.NEXT_PUBLIC_CF_PREVIEW === '1' ? { scope: 'local' } : undefined);
+        const local = process.env.NEXT_PUBLIC_CF_STAGING === '1' || process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+        await supabase.auth.signOut(local ? { scope: 'local' } : undefined);
         router.refresh();
         setIsOpen(false);
     };

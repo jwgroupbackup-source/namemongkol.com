@@ -73,7 +73,7 @@ export default function AdminSettingsPage() {
                 setPalmSystemPrompt(settingsMap[PALM_SYSTEM_PROMPT_KEY] || DEFAULT_PALM_SYSTEM_PROMPT);
                 setPalmUserPrompt(settingsMap[PALM_USER_PROMPT_KEY] || DEFAULT_PALM_USER_PROMPT);
             } else if (error) {
-                console.error('Error fetching settings:', error);
+                throw error;
             }
 
             if (preview) return;
@@ -250,7 +250,7 @@ export default function AdminSettingsPage() {
                 </header>
 
                 {/* Settings Card */}
-                {preview && (loading || loadFailed) ? (
+                {loadFailed || (preview && loading) ? (
                     <p role="status" className="text-sm text-slate-300">
                         {loading ? 'กำลังโหลดการตั้งค่า…' : 'โหลดการตั้งค่าไม่ได้ กรุณาตรวจสอบสิทธิ์แล้วลองอีกครั้ง'}
                         {loadFailed && <button className="ml-3 text-emerald-400 underline" onClick={fetchSettings}>ลองอีกครั้ง</button>}

@@ -195,7 +195,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+  const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1' || process.env.NEXT_PUBLIC_CF_STAGING === '1';
   const isProduction = process.env.NODE_ENV === 'production' && !isPreview;
   const { gtmId, tiktokPixelId, facebookPixelId } = isPreview
     ? { gtmId: '', tiktokPixelId: '', facebookPixelId: '' }

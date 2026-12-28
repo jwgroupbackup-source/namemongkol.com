@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import {
@@ -209,7 +210,7 @@ const lastRequestTimeByIp = new Map<string, number>();
 const MIN_REQUEST_INTERVAL = 10000; // 10 seconds between requests
 
 function getClientIp(req: Request): string {
-  if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') return req.headers.get('cf-connecting-ip') || req.headers.get('x-nm-account') || 'unknown';
+  if (usesWorkerCredits()) return req.headers.get('cf-connecting-ip') || req.headers.get('x-nm-account') || 'unknown';
   const forwarded = req.headers.get('x-forwarded-for');
   if (!forwarded) return 'local';
   return forwarded.split(',')[0]?.trim() || 'local';
@@ -238,7 +239,7 @@ async function generateResult(req: Request) {
     const body = await req.json();
     const { phoneNumber, profession, pairs, grade, stats, totalScore } = body;
 
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && (typeof phoneNumber !== 'string' || !/^\d{3}-?\d{3}-?\d{4}$/.test(phoneNumber)
+    if (usesWorkerCredits() && (typeof phoneNumber !== 'string' || !/^\d{3}-?\d{3}-?\d{4}$/.test(phoneNumber)
       || !Array.isArray(pairs) || !pairs.length || pairs.length > 9 || typeof profession !== 'string' || profession.length > 150)) {
       return NextResponse.json({ error: 'กรุณาตรวจสอบเบอร์โทรและอาชีพ' }, { status: 400 });
     }

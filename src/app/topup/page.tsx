@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 import ClientPage from './ClientPage';
 import { createClient } from '@/utils/supabaseServer';
 import { siteUrl, staticOgUrl } from '@/lib/seo';
+import { checkoutDisabled } from '@/lib/topupDestination';
 
 export const metadata: Metadata = {
     title: {
@@ -66,6 +67,9 @@ const jsonLd = {
 };
 
 export default async function TopUpPage() {
+    if (checkoutDisabled()) {
+        return <Suspense><ClientPage gateway="preview" /></Suspense>;
+    }
     const supabase = await createClient();
     const { data } = await supabase
         .from('app_settings')

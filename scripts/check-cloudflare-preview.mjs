@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { previewAdminApis, previewAdminPages, previewCreditPosts, previewReadQueries } from '../src/lib/previewRoutes.ts';
+import { previewAdminApis as legacyApis, previewAdminPages as legacyPages, previewCreditPosts, previewReadQueries } from '../src/lib/previewRoutes.ts';
+
+const previewAdminPages = [...legacyPages, '/admin/analysis-results', '/admin/returning-members', '/admin/reviews',
+  '/admin/slips', '/admin/page-traffic', '/admin/search-console'];
+const previewAdminApis = [...legacyApis, '/api/admin/analysis-results', '/api/admin/returning-members', '/api/admin/reviews',
+  '/api/admin/slips', '/api/admin/page-traffic', '/api/admin/search-console'];
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:4196');
 assert.ok(
@@ -16,8 +21,8 @@ async function check(path, expected = 200, method = 'GET', options = {}) {
   assert.equal(result.status, expected);
   assert.match(result.headers.get('x-robots-tag') ?? '', /noindex/);
   const csp = result.headers.get('content-security-policy') ?? '';
-  assert.match(csp, /connect-src 'self' https:\/\/[a-z0-9-]+\.supabase\.co\/auth\/v1\/user /);
-  assert.doesNotMatch(csp, /\/rpc\/|\.supabase\.co(?:[ ;]|\/rest\/v1\/[ ;])/);
+  assert.match(csp, /connect-src 'self' blob: data: https:\/\/([a-z0-9-]+)\.supabase\.co wss:\/\/\1\.supabase\.co;/);
+  assert.match(csp, /frame-ancestors 'none'/);
   if (path.startsWith('/auth/callback?')) {
     const location = new URL(result.headers.get('location'));
     assert.equal(location.origin, base.origin);
@@ -63,7 +68,7 @@ for (const path of ['/', '/shop', '/articles', '/search', '/premium-search', '/p
 const login = await check('/login');
 // The form itself hydrates inside Suspense because it reads useSearchParams.
 assert.ok(login.includes('เว็บทดลอง Cloudflare') && login.includes('เข้าสู่ระบบ'), 'Missing login shell');
-assert.doesNotMatch(login, /ปิดการเข้าสู่ระบบ|ลืมรหัสผ่าน\?/);
+assert.doesNotMatch(login, /ปิดการเข้าสู่ระบบ/);
 await check('/auth/callback?error=access_denied', 307, 'GET', {
   headers: { cookie: '__Host-nm-preview-next=%2Fsearch%3Fq%3Dtest' },
 });
@@ -76,12 +81,11 @@ await check('/api/auth/login', 403, 'POST', { headers: { origin: base.origin } }
 await check('/api/auth/login', 405, 'POST', { headers: { ...headers, 'next-action': 'test' } });
 // Never send a valid confirmation or member cookie to a deployed Worker.
 const unlock = '/api/search/unlock';
-await check(unlock, 403);
+await check(unlock, 405);
 await check(unlock, 400, 'POST', { headers, body: '{}' });
 await check(unlock, 403, 'POST', { headers: { ...headers, origin: 'https://other.test' }, body: '{}' });
 await check(unlock, 405, 'POST', { headers: { ...headers, 'next-action': 'test' } });
-await check(unlock, 405, 'PUT');
-await check('/api/search/other', 405, 'POST', { headers });
+await check(unlock, 405, 'PUT', { headers });
 const premium = '/api/premium-analysis';
 const pricing = JSON.parse(await check('/api/pricing'));
 assert.ok(pricing.success && pricing.tiers.length > 0);
@@ -90,21 +94,19 @@ assert.equal(JSON.parse(await check(premium, 401, 'POST', { headers, body: '{}' 
 assert.equal(JSON.parse(await check(premium, 403, 'POST', { headers: { ...headers, origin: 'https://other.test' } })).success, false);
 await check(premium, 403, 'POST', { headers: { origin: base.origin } });
 await check(premium, 405, 'POST', { headers: { ...headers, 'next-action': 'test' } });
-await check(premium, 405, 'PUT');
-await check('/api/premium-analysis/other', 405, 'POST', { headers });
+await check(premium, 405, 'PUT', { headers });
 for (const path of previewAdminPages) {
   await check(path, 307);
-  await check(path, 405, 'POST');
+  await check(path, 403, 'POST');
 }
 for (const path of previewAdminApis) {
   await check(path, 401);
-  await check(path, 405, 'PUT');
+  await check(path, 403, 'PUT');
 }
-for (const path of ['/register', '/auth/update-password', '/topup', '/admin/slips', '/api/admin/slips', '/slip-verification']) {
-  await check(path, 403);
-}
-for (const path of ['/api/auth/register', '/api/verify-slip', '/api/webhook/stripe', '/api/analytics/ingest', '/']) {
-  await check(path, 405, 'POST');
+for (const path of ['/register', '/auth/update-password', '/slip-verification']) await check(path);
+for (const path of ['/topup', '/history', '/profile']) await check(path, 307);
+for (const path of ['/api/verify-slip', '/api/webhook/stripe', '/api/webhook/line', '/api/analytics/ingest', '/api/analytics/page-view', '/api/member-activity']) {
+  await check(path, 403, 'POST', { headers, body: '{}' });
 }
 await check('/api/public/nicknames?group=ab');
 await check('/api/articles/views?slug=monday-girl-names-2569-no-sara');
@@ -116,7 +118,7 @@ if (base.protocol === 'https:') assert.ok(products.products.length > 0 && produc
 for (const path of previewCreditPosts) {
   const invalidBody = ['/api/credits/debit', '/api/compare-names/compare', '/api/nicknames/unlock', '/api/pet-names/unlock'].includes(path);
   await check(path, invalidBody ? 400 : 401, 'POST', { headers, body: '{}' });
-  await check(path, 405, 'PUT');
+  await check(path, 405, 'PUT', { headers });
 }
 for (const path of [...previewReadQueries, ...previewCreditPosts]) {
   await check(path, 403, 'POST', { headers: { ...headers, origin: 'https://other.test' }, body: '{}' });

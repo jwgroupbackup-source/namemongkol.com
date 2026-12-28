@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Mail, Lock, User, ArrowRight, Facebook, Eye, EyeOff, Loader2, KeyRound, CheckCircle } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
-import { authPagePath, isWallpaperRedirect, safeAuthRedirect } from '@/lib/authRedirect';
+import { authPagePath, isWallpaperRedirect, oauthCallbackUrl, safeAuthRedirect } from '@/lib/authRedirect';
 import WallpaperAuthContext from '@/components/WallpaperAuthContext';
 
 export default function RegisterClientPage() {
@@ -53,7 +53,7 @@ export default function RegisterClientPage() {
                 email: formData.email,
                 password: formData.password,
                 options: {
-                    emailRedirectTo: `${window.location.origin}/auth/callback?${new URLSearchParams({ next: redirect })}`,
+                    emailRedirectTo: oauthCallbackUrl(redirect),
                     data: {
                         name: formData.name,
                     },
@@ -130,7 +130,7 @@ export default function RegisterClientPage() {
             const { error } = await supabase.auth.resend({
                 type: 'signup',
                 email: formData.email,
-                options: { emailRedirectTo: `${window.location.origin}/auth/callback?${new URLSearchParams({ next: redirect })}` },
+                options: { emailRedirectTo: oauthCallbackUrl(redirect) },
             });
 
             if (error) throw error;
@@ -149,7 +149,7 @@ export default function RegisterClientPage() {
             const { error } = await supabase.auth.signInWithOAuth({
                 provider: 'google',
                 options: {
-                    redirectTo: `${window.location.origin}/auth/callback?${new URLSearchParams({ next: redirect })}`,
+                    redirectTo: oauthCallbackUrl(redirect),
                 },
             });
             if (error) throw error;
@@ -167,7 +167,7 @@ export default function RegisterClientPage() {
             const { error } = await supabase.auth.signInWithOAuth({
                 provider: 'facebook',
                 options: {
-                    redirectTo: `${window.location.origin}/auth/callback?${new URLSearchParams({ next: redirect })}`,
+                    redirectTo: oauthCallbackUrl(redirect),
                 },
             });
             if (error) throw error;

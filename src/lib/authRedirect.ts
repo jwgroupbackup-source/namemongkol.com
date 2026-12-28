@@ -18,14 +18,25 @@ export function safeAuthRedirect(value: unknown, fallback = '/'): string {
 
 export const previewReturnCookie = '__Host-nm-preview-next';
 
+export function usesExactAuthCallback(): boolean {
+    return process.env.NEXT_PUBLIC_CF_PREVIEW === '1' || process.env.NEXT_PUBLIC_CF_STAGING === '1';
+}
+
 export function oauthCallbackUrl(redirect: string): string {
     const path = safeAuthRedirect(redirect);
     const callback = `${window.location.origin}/auth/callback`;
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1') return `${callback}?next=${encodeURIComponent(path)}`;
+    if (!usesExactAuthCallback()) return `${callback}?next=${encodeURIComponent(path)}`;
 
     // Keep redirectTo identical to the exact workers.dev URL in Supabase.
     document.cookie = `${previewReturnCookie}=${encodeURIComponent(path)}; Path=/; Max-Age=600; Secure; SameSite=Lax`;
     return callback;
+}
+
+export function passwordRecoveryUrl(redirect: string): string {
+    const path = `/auth/update-password?${new URLSearchParams({ redirect: safeAuthRedirect(redirect) })}`;
+    // Exchange PKCE on the allowlisted Worker callback, then open the form
+    // with the resulting session on the same host.
+    return usesExactAuthCallback() ? oauthCallbackUrl(path) : `${window.location.origin}${path}`;
 }
 
 export function isWallpaperRedirect(value: string): boolean {

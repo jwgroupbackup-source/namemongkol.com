@@ -21,6 +21,8 @@ function request(fields: Record<string, string>) {
     return new Request('https://www.namemongkol.com/api/verify-slip', { method: 'POST', headers: { authorization: 'Bearer fixture' }, body: form });
 }
 beforeEach(() => {
+    vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '0');
+    vi.stubEnv('NEXT_PUBLIC_CF_STAGING', '0');
     vi.clearAllMocks(); vi.stubEnv('SLIP2GO_SECRET_KEY', 'fixture');
     mocks.createOrder.mockResolvedValue({ id: mocks.order.id });
     mocks.complete.mockResolvedValue({ credits: 350, already_processed: false });
@@ -29,6 +31,13 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 describe('restored checkout compatibility', () => {
+    it('blocks real slips in staging before creating an order or contacting the provider', async () => {
+        vi.stubEnv('NEXT_PUBLIC_CF_STAGING', '1');
+        expect((await POST(request({ tier_id: 'tier_pro' }))).status).toBe(403);
+        expect(mocks.createOrder).not.toHaveBeenCalled();
+        expect(mocks.verify).not.toHaveBeenCalled();
+        expect(mocks.complete).not.toHaveBeenCalled();
+    });
     it('accepts the old form while ignoring forged price and credit grants', async () => {
         const response = await POST(request({ tier_id: 'tier_pro', payment_amount: '0.01', credit_amount: '999999' }));
         expect(response.status).toBe(200);

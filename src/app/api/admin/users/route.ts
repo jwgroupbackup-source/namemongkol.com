@@ -124,10 +124,19 @@ export async function PUT(request: Request) {
         const { data: profile } = await supabase.from('user_profiles').select('role').eq('id', user.id).single();
         if (profile?.role !== 'admin') return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
-        const body = await request.json();
+        const body = await request.json().catch(() => null);
+        if (!body || typeof body !== 'object' || Array.isArray(body)) {
+            return NextResponse.json({ success: false, error: 'ข้อมูลผู้ใช้ไม่ถูกต้อง' }, { status: 400 });
+        }
         const { id, credits, role, tier } = body;
 
-        if (!id) throw new Error('User ID is required');
+        if (typeof id !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)
+            || (credits === undefined && role === undefined && tier === undefined)
+            || (role !== undefined && !['user', 'admin'].includes(role))
+            || (credits !== undefined && (!Number.isSafeInteger(credits) || credits < 0 || credits > 2147483647))
+            || (tier !== undefined && typeof tier !== 'string')) {
+            return NextResponse.json({ success: false, error: 'กรุณาตรวจสอบบัญชี เครดิต และระดับสมาชิก' }, { status: 400 });
+        }
 
         const updates: any = {};
         if (credits !== undefined) updates.credits = credits;

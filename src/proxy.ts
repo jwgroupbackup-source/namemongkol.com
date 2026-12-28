@@ -1,5 +1,6 @@
-import { createServerClient } from '@supabase/ssr';
+import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { authPagePath } from '@/lib/authRedirect';
+import { restrictedAdminReport } from '@/lib/cloudflareAccess';
 import { NextResponse, type NextRequest } from 'next/server';
 
 // Simple in-memory rate limiting for proxy
@@ -95,11 +96,22 @@ export async function proxy(request: NextRequest) {
         });
     }
 
-    let response = NextResponse.next({
-        request: {
-            headers: request.headers,
-        },
-    });
+    // Offline name imports have no member session. This exact POST checks the
+    // configured revalidation secret in its route before invalidating any data.
+    if (process.env.NEXT_PUBLIC_CF_STAGING !== '1' && process.env.NEXT_PUBLIC_CF_PREVIEW !== '1'
+        && pathname === '/api/admin/revalidate-public-names'
+        && request.method === 'POST' && request.headers.has('x-revalidate-secret') && !request.headers.has('next-action')) {
+        return NextResponse.next();
+    }
+
+    const pendingCookies: { name: string; value: string; options: CookieOptions }[] = [];
+    const finish = (response: NextResponse) => {
+        response.headers.set('Cache-Control', 'private, no-store');
+        for (const { name, value, options } of pendingCookies) {
+            response.cookies.set(name, value, options);
+        }
+        return response;
+    };
 
     const supabase = createServerClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -111,61 +123,43 @@ export async function proxy(request: NextRequest) {
                 },
                 setAll(changes) {
                     changes.forEach(({ name, value }) => request.cookies.set(name, value));
-                    response = NextResponse.next({
-                        request: {
-                            headers: request.headers,
-                        },
-                    });
-                    changes.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+                    pendingCookies.push(...changes);
                 },
             },
         }
     );
 
-    const { data: { user } } = await supabase.auth.getUser();
+    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    // Vinext may pass the App Router transport suffix to the proxy.
+    const page = pathname.replace(/(?:\.segments\/.+\.segment\.rsc|\.rsc)$/, '');
+    const adminApi = /^\/api\/admin(?:\/|$)/i.test(page);
+    const adminPage = /^\/admin(?:\/|$)/i.test(page);
+    if (authError || !user || user.is_anonymous) {
+        if (adminApi) return finish(NextResponse.json({ error: 'Unauthorized' }, { status: 401 }));
+        const login = authPagePath('/login', page);
+        return finish(NextResponse.redirect(new URL(login, request.url)));
+    }
 
-    // Protected Routes Logic
-    // 1. Admin Routes
-    if (request.nextUrl.pathname.startsWith('/admin')) {
-        if (!user) {
-            const login = process.env.NEXT_PUBLIC_CF_PREVIEW === '1'
-                ? authPagePath('/login', pathname.replace(/\.rsc$/, ''))
-                : '/login';
-            return NextResponse.redirect(new URL(login, request.url));
+    if (adminApi || adminPage) {
+        const { data, error } = await supabase.from('user_profiles').select('role').eq('id', user.id).single();
+        if (error || data?.role !== 'admin') {
+            if (adminApi) return finish(NextResponse.json({ error: 'Forbidden' }, { status: 403 }));
+            return finish(new NextResponse('หน้านี้สำหรับผู้ดูแลระบบเท่านั้น', {
+                status: 403,
+                headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            }));
         }
-        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
-            const { data, error } = await supabase.from('user_profiles').select('role').eq('id', user.id).single();
-            if (error || data?.role !== 'admin') {
-                return new NextResponse('หน้านี้สำหรับผู้ดูแลระบบเท่านั้น', {
-                    status: 403,
-                    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store' },
-                });
-            }
+        if (restrictedAdminReport(page)) {
+            const message = 'รายงานนี้ต้องใช้สิทธิ์ฝั่งเซิร์ฟเวอร์ที่ยังไม่เปิดให้ใช้งานบนเว็บทดลอง';
+            if (adminApi) return finish(NextResponse.json({ success: false, error: message }, { status: 403 }));
+            return finish(new NextResponse(message, {
+                status: 403,
+                headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+            }));
         }
     }
 
-    // Protected API Routes
-    if (request.nextUrl.pathname.startsWith('/api/admin')) {
-        if (!user) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
-        }
-        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
-            const { data, error } = await supabase.from('user_profiles').select('role').eq('id', user.id).single();
-            if (error || data?.role !== 'admin') {
-                return NextResponse.json({ error: 'Forbidden' }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } });
-            }
-        }
-    }
-
-    // 2. Protected User Routes
-    const protectedPaths = ['/topup', '/history', '/profile'];
-    if (protectedPaths.some(path => request.nextUrl.pathname.startsWith(path))) {
-        if (!user) {
-            return NextResponse.redirect(new URL('/login', request.url));
-        }
-    }
-
-    return response;
+    return finish(NextResponse.next({ request: { headers: request.headers } }));
 }
 
 export const config = {

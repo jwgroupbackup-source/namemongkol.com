@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Mail, Lock, ArrowRight, Facebook, Eye, EyeOff, Loader2, AlertCircle, Clock, CheckCircle } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
 import { trackEvent } from '@/lib/analytics';
-import { authPagePath, isWallpaperRedirect, oauthCallbackUrl, safeAuthRedirect } from '@/lib/authRedirect';
+import { authPagePath, isWallpaperRedirect, oauthCallbackUrl, passwordRecoveryUrl, safeAuthRedirect } from '@/lib/authRedirect';
 import WallpaperAuthContext from '@/components/WallpaperAuthContext';
 
 const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
@@ -415,7 +415,7 @@ function ForgotPasswordModal({ onClose, redirect }: { onClose: () => void; redir
 
         try {
             const { error } = await supabase.auth.resetPasswordForEmail(email, {
-                redirectTo: `${window.location.origin}/auth/update-password?${new URLSearchParams({ redirect })}`,
+                redirectTo: passwordRecoveryUrl(redirect),
             });
             if (error) throw error;
             setIsSent(true);

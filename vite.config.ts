@@ -6,6 +6,12 @@ import { patchCssModules } from "vite-css-modules";
 import path from "node:path";
 import { readdirSync } from "node:fs";
 
+// A normal GitHub push targets the isolated workers.dev site.
+const production = process.env.NM_CF_TARGET === "production";
+if (production && !/^https:\/\/(www\.)?namemongkol\.com\/?$/.test(process.env.NEXT_PUBLIC_SITE_URL ?? "")) {
+  throw new Error("Production builds require the canonical site URL");
+}
+
 // The Worker has no public directory on disk. Embed only the filenames
 // consumed by the authenticated cover picker, never the image bytes.
 const articleImages = readdirSync("public/images/articles", { recursive: true, withFileTypes: true })
@@ -18,8 +24,10 @@ const articleImages = readdirSync("public/images/articles", { recursive: true, w
 export default defineConfig({
   define: {
     __CF_ARTICLE_IMAGES__: JSON.stringify(articleImages),
-    "process.env.NEXT_PUBLIC_CF_PREVIEW": JSON.stringify("1"),
-    "process.env.NEXT_PUBLIC_VERCEL_ENV": JSON.stringify("preview"),
+    "process.env.NEXT_PUBLIC_CF_PREVIEW": JSON.stringify("0"),
+    "process.env.NEXT_PUBLIC_CF_WORKER": JSON.stringify("1"),
+    "process.env.NEXT_PUBLIC_CF_STAGING": JSON.stringify(production ? "0" : "1"),
+    "process.env.NEXT_PUBLIC_VERCEL_ENV": JSON.stringify(production ? "production" : "preview"),
   },
   plugins: [
     patchCssModules({ exportMode: "default" }),

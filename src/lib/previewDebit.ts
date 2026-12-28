@@ -1,3 +1,4 @@
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { submitPurchase } from './previewPurchase';
 
 type Details = {
@@ -16,7 +17,7 @@ const unknown = 'ยังยืนยันผลไม่ได้ กรุ�
 
 export async function debitPreviewCredits(service: string, userId: string, confirmedCost: number,
     expectedBalance: number, details?: Details) {
-    if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1' || !userId || !Number.isSafeInteger(expectedBalance)) {
+    if (!usesWorkerCredits() || !userId || !Number.isSafeInteger(expectedBalance)) {
         return { error: { message: 'กรุณาตรวจสอบบัญชีและยอดเครดิตอีกครั้ง' } };
     }
     try {

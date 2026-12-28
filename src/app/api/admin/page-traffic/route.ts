@@ -1,6 +1,7 @@
 import { createClient } from '@/utils/supabaseServer';
 import { pageTrafficReportSchema, parsePageTrafficQuery } from '@/lib/pageTraffic';
 import { trafficResponse, trafficService } from '@/lib/pageTrafficServer';
+import { adminServiceKey } from '@/lib/adminServiceKey';
 
 export async function GET(request: Request) {
     try {
@@ -12,7 +13,7 @@ export async function GET(request: Request) {
         if (profile?.role !== 'admin') return trafficResponse({ error: 'สำหรับผู้ดูแลระบบเท่านั้น' }, 403);
         const query = parsePageTrafficQuery(new URL(request.url).searchParams);
         if (!query) return trafficResponse({ error: 'เลือกช่วงวันที่ไม่เกิน 31 วัน และไม่เกินวันนี้' }, 400);
-        const service = trafficService();
+        const service = trafficService(await adminServiceKey());
         if (!service) return trafficResponse({ error: 'ระบบสถิติยังไม่พร้อม' }, 503);
         const { data, error } = await service.rpc('admin_page_traffic', {
             p_from: query.from, p_to: query.to, p_search: query.q, p_page: query.page,

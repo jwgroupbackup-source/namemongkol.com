@@ -3,7 +3,6 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { Search, Check, X, Trash2, MessageCircle, Star } from 'lucide-react';
-import { supabase } from '@/utils/supabase';
 import { Review } from '@/types';
 
 export default function AdminReviewsPage() {
@@ -12,12 +11,13 @@ export default function AdminReviewsPage() {
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
     const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
+    const [saving, setSaving] = useState(false);
 
     const fetchReviews = useCallback(async () => {
         const Swal = (await import('sweetalert2')).default;
         setLoading(true);
         try {
-            const { data: { session } } = await supabase.auth.getSession();
             const query = new URLSearchParams({
                 page: page.toString(),
                 limit: '20',
@@ -25,21 +25,17 @@ export default function AdminReviewsPage() {
                 status: statusFilter
             });
 
-            const res = await fetch(`/api/admin/reviews?${query}`, {
-                headers: {
-                    Authorization: `Bearer ${session?.access_token || ''}`
-                }
-            });
+            const res = await fetch(`/api/admin/reviews?${query}`, { cache: 'no-store' });
             const data = await res.json();
-
-            if (data.success) {
-                setReviews(data.reviews);
-                // Note: Real stats count might need a separate API call or return from same API
-                // For now we might just use total from API if status is all
-            }
+            if (!res.ok || !data.success) throw new Error('Reviews unavailable');
+            const pages = Math.max(1, data.totalPages);
+            setReviews(data.reviews);
+            setTotalPages(pages);
+            if (page > pages) setPage(pages);
         } catch (error) {
             console.error('Error fetching reviews:', error);
-            Swal.fire('Error', 'Failed to load reviews', 'error');
+            setReviews([]);
+            Swal.fire('โหลดรีวิวไม่ได้', 'กรุณาตรวจสอบสิทธิ์แล้วลองอีกครั้ง', 'error');
         } finally {
             setLoading(false);
         }
@@ -53,22 +49,30 @@ export default function AdminReviewsPage() {
     }, [fetchReviews]);
 
     const handleUpdateStatus = async (id: string, newStatus: string) => {
+        if (saving) return;
+        setSaving(true);
         const Swal = (await import('sweetalert2')).default;
         try {
-            const { data: { session } } = await supabase.auth.getSession();
-
+            if (newStatus === 'approved' && process.env.NEXT_PUBLIC_CF_STAGING === '1') {
+                const result = await Swal.fire({
+                    title: 'อนุมัติรีวิวนี้หรือไม่',
+                    text: 'ระบบจะบันทึกบนเว็บจริงและมอบเครดิตตามเงื่อนไข',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: 'ยืนยันอนุมัติ',
+                    cancelButtonText: 'ยกเลิก',
+                });
+                if (!result.isConfirmed) return;
+            }
             const res = await fetch('/api/admin/reviews', {
                 method: 'PUT',
-                headers: {
-                    'Content-Type': 'application/json',
-                    Authorization: `Bearer ${session?.access_token || ''}`
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ id, status: newStatus })
             });
 
             const data = await res.json();
             if (data.success) {
-                setReviews(reviews.map(r => r.id === id ? { ...r, status: newStatus as any } : r));
+                await fetchReviews();
                 const toast = Swal.mixin({
                     toast: true,
                     position: 'top-end',
@@ -85,6 +89,8 @@ export default function AdminReviewsPage() {
             }
         } catch (error: any) {
             Swal.fire('Error', error.message, 'error');
+        } finally {
+            setSaving(false);
         }
     };
 
@@ -104,16 +110,13 @@ export default function AdminReviewsPage() {
 
         if (result.isConfirmed) {
             try {
-                const { data: { session } } = await supabase.auth.getSession();
                 const res = await fetch(`/api/admin/reviews?id=${id}`, {
                     method: 'DELETE',
-                    headers: {
-                        Authorization: `Bearer ${session?.access_token || ''}`
-                    }
                 });
                 const data = await res.json();
                 if (data.success) {
-                    setReviews(reviews.filter(r => r.id !== id));
+                    if (reviews.length === 1 && page > 1) setPage(page - 1);
+                    else await fetchReviews();
                     Swal.fire({
                         title: 'Deleted!',
                         text: 'Review has been deleted.',
@@ -139,7 +142,11 @@ export default function AdminReviewsPage() {
                             <MessageCircle className="text-amber-500" />
                             จัดการบทวิจารณ์ (Reviews)
                         </h1>
-                        <p className="text-slate-400 text-sm">อนุมัติและดูแลเนื้อหารีวิวจากผู้ใช้งาน</p>
+                        <p className="text-slate-400 text-sm">
+                            {process.env.NEXT_PUBLIC_CF_STAGING === '1'
+                                ? 'แสดงเฉพาะรีวิวที่บัญชีนี้มีสิทธิ์ดู การอนุมัติจะให้เครดิตจริงตามเงื่อนไข'
+                                : 'อนุมัติและดูแลเนื้อหารีวิวจากผู้ใช้งาน'}
+                        </p>
                     </div>
 
                     <div className="relative w-full md:w-64">
@@ -236,6 +243,7 @@ export default function AdminReviewsPage() {
                                                     {review.status !== 'approved' && (
                                                         <button
                                                             onClick={() => handleUpdateStatus(review.id, 'approved')}
+                                                            disabled={saving}
                                                             className="p-1.5 rounded-lg hover:bg-emerald-500/20 text-emerald-400 transition-colors"
                                                             title="Approve"
                                                         >
@@ -245,6 +253,7 @@ export default function AdminReviewsPage() {
                                                     {review.status !== 'rejected' && (
                                                         <button
                                                             onClick={() => handleUpdateStatus(review.id, 'rejected')}
+                                                            disabled={saving}
                                                             className="p-1.5 rounded-lg hover:bg-orange-500/20 text-orange-400 transition-colors"
                                                             title="Reject"
                                                         >
@@ -253,6 +262,7 @@ export default function AdminReviewsPage() {
                                                     )}
                                                     <button
                                                         onClick={() => handleDelete(review.id)}
+                                                        disabled={saving}
                                                         className="p-1.5 rounded-lg hover:bg-red-500/20 text-red-400 transition-colors"
                                                         title="Delete"
                                                     >
@@ -266,6 +276,13 @@ export default function AdminReviewsPage() {
                             </tbody>
                         </table>
                     </div>
+                    {totalPages > 1 && (
+                        <nav aria-label="หน้ารีวิว" className="flex items-center justify-between gap-3 border-t border-slate-700 p-4 text-sm text-slate-200">
+                            <button type="button" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)} className="rounded-lg border border-slate-600 px-4 py-2 disabled:opacity-40">ก่อนหน้า</button>
+                            <span>หน้า {page} จาก {totalPages}</span>
+                            <button type="button" disabled={page >= totalPages || loading} onClick={() => setPage(page + 1)} className="rounded-lg border border-slate-600 px-4 py-2 disabled:opacity-40">ถัดไป</button>
+                        </nav>
+                    )}
                 </div>
             </div>
         </div>

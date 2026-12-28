@@ -6,10 +6,10 @@ import { usePathname, useRouter } from 'next/navigation';
 import { LayoutDashboard, Users, FileText, Receipt, Menu, X, LogOut, ArrowLeft, CreditCard, Image, BookOpen, Smartphone, MessageCircle, BarChart3, PawPrint, Crown, Settings } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
 import { previewAdminPages } from '@/lib/previewRoutes';
-
-const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+import { restrictedAdminReport } from '@/lib/cloudflareAccess';
 
 export const AdminSidebar = () => {
+    const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
     const [isOpen, setIsOpen] = useState(false);
     const pathname = usePathname();
     const router = useRouter();
@@ -17,7 +17,7 @@ export const AdminSidebar = () => {
     const toggleSidebar = () => setIsOpen(!isOpen);
 
     const handleLogout = async () => {
-        if (preview) {
+        if (preview || process.env.NEXT_PUBLIC_CF_STAGING === '1') {
             await supabase.auth.signOut({ scope: 'local' });
             window.location.replace('/login');
             return;
@@ -45,10 +45,10 @@ export const AdminSidebar = () => {
         { name: 'Google Search Console', icon: BarChart3, path: '/admin/search-console' },
     ];
 
-    const menuItems = preview
-        ? [...allItems.filter(item => previewAdminPages.includes(item.path)),
-            { name: 'ตั้งค่าระบบ', icon: Settings, path: '/admin/settings' }]
-        : allItems;
+    if (preview || process.env.NEXT_PUBLIC_CF_WORKER === '1') {
+        allItems.push({ name: 'ตั้งค่าระบบ', icon: Settings, path: '/admin/settings' });
+    }
+    const menuItems = preview ? allItems.filter(item => previewAdminPages.includes(item.path)) : allItems;
 
     return (
         <>
@@ -84,6 +84,18 @@ export const AdminSidebar = () => {
                     {/* Menu */}
                     <nav aria-label="เมนูผู้ดูแลระบบ" className="min-h-0 flex-1 space-y-1 overflow-y-auto">
                         {menuItems.map((item) => {
+                            if (restrictedAdminReport(item.path)) {
+                                return (
+                                    <span key={item.path} role="link" aria-disabled="true"
+                                        className="flex items-center gap-3 rounded-xl border border-transparent px-4 py-3 text-slate-400">
+                                        <item.icon size={20} aria-hidden="true" className="shrink-0" />
+                                        <span className="font-medium">
+                                            {item.name}
+                                            <span className="mt-1 block text-xs text-amber-300">รายงานนี้ต้องใช้สิทธิ์เซิร์ฟเวอร์</span>
+                                        </span>
+                                    </span>
+                                );
+                            }
                             const isActive = pathname === item.path;
                             return (
                                 <Link prefetch={false}

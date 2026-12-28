@@ -1,5 +1,6 @@
 'use client';
 
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import { premiumCurationDescription } from '@/data/namingApproach';
 
 import { PremiumAnalysisNameDetails } from './PremiumAnalysisNameDetails';
@@ -27,7 +28,7 @@ import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
 import { LEGACY_PREMIUM_COST as PREMIUM_ANALYSIS_COST, pendingPremiumAnalysisRequest, premiumAnalysisAttempt, premiumAnalysisInputSchema, premiumAnalysisLastRequestKey, premiumUnavailableMessage, readPremiumResponse } from '@/lib/premiumAnalysisRequest';
 
-const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+const isPreview = usesWorkerCredits();
 
 const CertificateGenerator = dynamic(
     () => import('@/components/CertificateGenerator').then((m) => m.CertificateGenerator),
@@ -362,7 +363,7 @@ export default function PremiumAnalysisPage() {
             });
 
             if (confirmation.isConfirmed) {
-                if (isPreview) window.location.assign('https://www.namemongkol.com/topup?plan=vvip');
+                if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') window.location.assign('https://www.namemongkol.com/topup?plan=vvip');
                 else router.push('/topup?plan=vvip');
             }
             return;
@@ -382,7 +383,7 @@ export default function PremiumAnalysisPage() {
             });
 
             if (topup.isConfirmed) {
-                if (isPreview) window.location.assign('https://www.namemongkol.com/topup');
+                if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') window.location.assign('https://www.namemongkol.com/topup');
                 else router.push('/topup');
             }
             return;

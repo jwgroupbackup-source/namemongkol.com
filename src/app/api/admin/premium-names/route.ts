@@ -13,6 +13,7 @@ import {
 } from '@/lib/adminPremiumNames';
 import { buildPremiumNamesCsv } from '@/lib/premiumNamesCsv';
 import { createClient } from '@/utils/supabaseServer';
+import { adminServiceKey } from '@/lib/adminServiceKey';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,9 +39,10 @@ async function requireAdmin(supabase: ServerClient) {
     return null;
 }
 
-function getMutationClient(): SupabaseClient {
+async function getMutationClient(session: ServerClient): Promise<SupabaseClient> {
+    if (process.env.NEXT_PUBLIC_CF_STAGING === '1') return session;
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const key = await adminServiceKey();
     if (!url || !key) throw new Error('Supabase service role is not configured');
     return createServiceClient(url, key, { auth: { persistSession: false } });
 }
@@ -205,8 +207,9 @@ async function ensureSharedDetails(service: SupabaseClient, records: PremiumAdmi
             update.meaning_reviewed_at = null;
             update.meaning_reviewed_by = null;
         }
-        const { error } = await service.from('auspicious_names').update(update).eq('name', record.name);
+        const { error, count } = await service.from('auspicious_names').update(update, { count: 'exact' }).eq('name', record.name);
         if (error) throw error;
+        if (!count) throw new Error('ไม่พบชื่อหรือบัญชีนี้ไม่มีสิทธิ์แก้ไขรายละเอียด');
     }
 
     return missing.length > 0 || detailUpdates.length > 0;
@@ -281,7 +284,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ success: false, error: 'ไม่พบรายชื่อที่ถูกต้อง' }, { status: 400 });
         }
 
-        const service = getMutationClient();
+        const service = await getMutationClient(supabase);
         await ensureSharedDetails(service, sanitized.records);
         const { data: insertedRows, error: insertError } = await service
             .from('premium_names')
@@ -324,7 +327,7 @@ export async function PATCH(request: Request) {
             return NextResponse.json({ success: false, error: 'ข้อมูลสำหรับแก้ไขไม่ครบ' }, { status: 400 });
         }
 
-        const service = getMutationClient();
+        const service = await getMutationClient(supabase);
         const { data: membership, error: membershipError } = await service
             .from('premium_names')
             .select('id, name')
@@ -374,8 +377,9 @@ export async function PATCH(request: Request) {
             .maybeSingle();
         if (detailReadError) throw detailReadError;
         if (detail) {
-            const { error } = await service.from('auspicious_names').update(update).eq('name', membership.name);
+            const { error, count } = await service.from('auspicious_names').update(update, { count: 'exact' }).eq('name', membership.name);
             if (error) throw error;
+            if (!count) return NextResponse.json({ success: false, error: 'ไม่พบชื่อหรือบัญชีนี้ไม่มีสิทธิ์แก้ไขรายละเอียด' }, { status: 403 });
         } else {
             const input: PremiumAdminInput = {
                 name: membership.name,
@@ -405,7 +409,7 @@ export async function DELETE(request: Request) {
             return NextResponse.json({ success: false, error: 'ไม่พบรหัสรายชื่อ' }, { status: 400 });
         }
 
-        const service = getMutationClient();
+        const service = await getMutationClient(supabase);
         const { data, error } = await service
             .from('premium_names')
             .delete()
@@ -413,7 +417,7 @@ export async function DELETE(request: Request) {
             .select('id, name')
             .maybeSingle();
         if (error) throw error;
-        if (!data) return NextResponse.json({ success: false, error: 'ไม่พบรายชื่อ Premium' }, { status: 404 });
+        if (!data) return NextResponse.json({ success: false, error: 'ไม่พบรายชื่อ Premium หรือบัญชีนี้ไม่มีสิทธิ์นำออก' }, { status: 404 });
 
         expirePremiumMembership();
         return NextResponse.json({ success: true, removed: data.name });

@@ -1,5 +1,6 @@
 'use client';
 
+import { usesWorkerCredits } from '@/lib/cloudflareAccess';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import dynamic from 'next/dynamic';
 import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
@@ -239,7 +240,7 @@ export default function ClientHome({ heroHeadingLevel = 'h1', surface = 'home', 
         const requestId = ++analysisRequestIdRef.current;
         setLoading(true);
 
-        const nirunPromise = (process.env.NEXT_PUBLIC_CF_PREVIEW === '1'
+        const nirunPromise = (usesWorkerCredits()
             ? fetch('/api/public/check-nirun', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name: inputName }), credentials: 'omit',
