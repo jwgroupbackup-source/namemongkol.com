@@ -29,6 +29,7 @@ export type PetNameVisibleResult = PetNamePreview | PetNameFullResult;
 
 export interface PetNameViewer {
     authenticated: boolean;
+    userId?: string;
     credits: number | null;
 }
 

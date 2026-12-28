@@ -5,6 +5,8 @@ import { Lock, Sparkles, Crown, Zap, Eye, Gift, ChevronRight, Loader2 } from 'lu
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/utils/supabase';
+import { confirmedDebit, topupLabel, topupHref, openTopup } from '@/services/confirmedDebit';
+import { getEffectiveUserCredits as fetchUserCredits } from '@/services/premiumSearchService';
 import { User } from '@supabase/supabase-js';
 
 interface PremiumBlurOverlayProps {
@@ -28,27 +30,6 @@ export const PremiumBlurOverlay: React.FC<PremiumBlurOverlayProps> = ({
     const [isLoading, setIsLoading] = useState(true);
     const [credits, setCredits] = useState<number | null>(null);
     const [isLocallyUnlocked, setIsLocallyUnlocked] = useState(false);
-
-    const fetchUserCredits = async (userId: string) => {
-        const { data, error } = await supabase
-            .from('user_profiles')
-            .select('credits, welcome_credits, welcome_credits_granted_at')
-            .eq('id', userId)
-            .maybeSingle();
-
-        if (error) {
-            console.error('Error fetching user credits:', error);
-            return null;
-        }
-        let total = data?.credits ?? 0;
-        if (data?.welcome_credits && data.welcome_credits > 0 && data?.welcome_credits_granted_at) {
-            const grantedAt = new Date(data.welcome_credits_granted_at).getTime();
-            if (Date.now() < grantedAt + 30 * 24 * 60 * 60 * 1000) {
-                total += data.welcome_credits;
-            }
-        }
-        return total;
-    };
 
     useEffect(() => {
         const getUser = async () => {
@@ -92,7 +73,8 @@ export const PremiumBlurOverlay: React.FC<PremiumBlurOverlayProps> = ({
     }, [user]);
 
     const handleUnlockClick = async () => {
-        if (!user) {
+        if (isUnlocking || isLocallyUnlocked || !isLocked) return;
+        if (!user || user.is_anonymous) {
             router.push('/login?redirect=/&reason=unlock_premium');
             return;
         }
@@ -101,7 +83,7 @@ export const PremiumBlurOverlay: React.FC<PremiumBlurOverlayProps> = ({
         try {
             const { default: Swal } = await import('sweetalert2');
 
-            const latestCredits = credits ?? (await fetchUserCredits(user.id));
+            const latestCredits = await fetchUserCredits(user.id);
             setCredits(latestCredits);
 
             if (latestCredits === null) {
@@ -122,7 +104,7 @@ export const PremiumBlurOverlay: React.FC<PremiumBlurOverlayProps> = ({
                     text: `การปลดล็อกต้องใช้ ${creditCost} เครดิต (ท่านมี ${latestCredits})`,
                     icon: 'warning',
                     showCancelButton: true,
-                    confirmButtonText: 'เติมเครดิต',
+                    confirmButtonText: topupLabel,
                     cancelButtonText: 'ยกเลิก',
                     background: '#1e293b',
                     color: '#fff',
@@ -130,7 +112,7 @@ export const PremiumBlurOverlay: React.FC<PremiumBlurOverlayProps> = ({
                     cancelButtonColor: '#64748b',
                     customClass: { popup: 'rounded-2xl', confirmButton: 'rounded-xl', cancelButton: 'rounded-xl' }
                 });
-                if (result.isConfirmed) router.push('/topup');
+                if (result.isConfirmed) openTopup(router);
                 return;
             }
 
@@ -150,7 +132,7 @@ export const PremiumBlurOverlay: React.FC<PremiumBlurOverlayProps> = ({
 
             if (!confirm.isConfirmed) return;
 
-            const { error } = await supabase.rpc('deduct_credits', { amount: creditCost });
+            const { error } = await confirmedDebit('home-analysis', user.id, creditCost, latestCredits);
             if (error) {
                 console.error('deduct_credits error:', error);
 
@@ -162,7 +144,7 @@ export const PremiumBlurOverlay: React.FC<PremiumBlurOverlayProps> = ({
                     text: looksLikeInsufficient ? 'เครดิตไม่พอสำหรับการปลดล็อก กดเพื่อเติมเครดิต' : message,
                     icon: looksLikeInsufficient ? 'warning' : 'error',
                     showCancelButton: looksLikeInsufficient,
-                    confirmButtonText: looksLikeInsufficient ? 'เติมเครดิต' : 'ตกลง',
+                    confirmButtonText: looksLikeInsufficient ? topupLabel : 'ตกลง',
                     cancelButtonText: looksLikeInsufficient ? 'ยกเลิก' : undefined,
                     background: '#1e293b',
                     color: '#fff',
@@ -170,7 +152,7 @@ export const PremiumBlurOverlay: React.FC<PremiumBlurOverlayProps> = ({
                     cancelButtonColor: '#64748b',
                     customClass: { popup: 'rounded-2xl', confirmButton: 'rounded-xl', cancelButton: 'rounded-xl' }
                 });
-                if (looksLikeInsufficient && result.isConfirmed) router.push('/topup');
+                if (looksLikeInsufficient && result.isConfirmed) openTopup(router);
                 return;
             }
 
@@ -305,8 +287,8 @@ export const PremiumBlurOverlay: React.FC<PremiumBlurOverlayProps> = ({
                             {typeof credits === 'number' && (
                                 <span className="text-[#1a1a3e]">เครดิตคงเหลือ: <span className="text-amber-600 font-bold">{credits}</span></span>
                             )}
-                            <Link prefetch={false} href="/topup" className="text-amber-600 hover:text-amber-500 font-medium flex items-center gap-1">
-                                เติมเครดิต <ChevronRight className="w-3 h-3" />
+                            <Link prefetch={false} href={topupHref} className="text-amber-600 hover:text-amber-500 font-medium flex items-center gap-1">
+                                {topupLabel} <ChevronRight className="w-3 h-3" />
                             </Link>
                         </p>
                     )}

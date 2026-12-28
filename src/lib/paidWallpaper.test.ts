@@ -46,6 +46,7 @@ describe('paid wallpaper requests and safe retries', () => {
         expect(wallpaperAttemptAfterFailure(attempt, null, 429, undefined, 3000)).toEqual(attempt);
         expect(wallpaperAttemptAfterFailure(attempt, attempt, 409, 'expired', 3000)).toBeNull();
         expect(wallpaperAttemptAfterFailure(attempt, attempt, 409, 'attempt_not_found', 3000)).toBeNull();
+        expect(wallpaperAttemptAfterFailure(attempt, attempt, 409, 'PURCHASE_IN_PROGRESS', 3000)).toEqual(attempt);
     });
     test('failed purchases cannot restore an expired attempt or one belonging to another account/image', () => {
         const current = { ...attempt, requestId: '10000000-0000-4000-8000-000000000002', startedAt: 2000 };

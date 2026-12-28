@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
+vi.mock('cloudflare:workers', () => ({ env: { NM_PREMIUM_SUPABASE_SECRET: 'nickname-api-test-secret' } }));
 vi.mock('@/lib/auspiciousNicknameCatalogServer', async () => ({
     getPremiumNicknameCatalog: async () =>
         (await import('@/lib/testFixtures/auspiciousNicknameCatalog'))
@@ -95,6 +96,19 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 describe('nickname unlock authorization and billing boundary', () => {
+    it('binds A+ unlocks to a real preview member, server quote and 15-credit confirmation', async () => {
+        vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
+        vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '');
+        const charge = request();
+        charge.headers.set('X-NM-Account', userId);
+        charge.headers.set('X-NM-Confirmed-Cost', '15');
+        mocks.auth.mockResolvedValueOnce({ data: { user: { id: userId, is_anonymous: true } } });
+        expect((await POST(charge.clone())).status).toBe(401);
+        expect((await POST(request())).status).toBe(409);
+        expect(mocks.rpc).not.toHaveBeenCalled();
+        expect((await POST(charge)).status).toBe(200);
+        expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('unlock_nickname_batch', expect.objectContaining({ p_user_id: userId }));
+    });
     it('rejects anonymous requests before invoking billing', async () => {
         mocks.auth.mockResolvedValue({ data: { user: null } });
         expect((await POST(request())).status).toBe(401);

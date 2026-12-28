@@ -11,6 +11,7 @@ export const maxDuration = 60;
 const rateLimitMap = new Map<string, number>();
 
 function getClientIp(req: Request): string {
+    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') return req.headers.get('cf-connecting-ip') || req.headers.get('x-nm-account') || 'unknown';
     const forwarded = req.headers.get('x-forwarded-for');
     if (forwarded) return forwarded.split(',')[0].trim();
     return 'unknown';
@@ -100,6 +101,9 @@ async function generateResult(req: Request) {
 
         return NextResponse.json({ success: true, data: result, imagePrompt });
     } catch (error) {
+        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+            return NextResponse.json({ success: false, error: 'AI ยังวิเคราะห์ไม่สำเร็จ ไม่มีการหักเครดิต กรุณาลองอีกครั้ง' }, { status: 502 });
+        }
         console.error('[analyze-aura] Error:', error);
         return NextResponse.json(
             { success: false, error: 'เกิดข้อผิดพลาด กรุณาลองใหม่' },

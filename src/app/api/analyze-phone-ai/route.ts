@@ -5,6 +5,8 @@ import {
   DEFAULT_PHONE_AI_SYSTEM_PROMPT,
 } from '@/lib/phoneAiPromptDefaults';
 import { GEMINI_API_KEY_SECRET_KEY } from '@/lib/palmPromptDefaults';
+import { creditServiceKey } from '@/lib/creditServiceKey';
+import { withPaidService } from '@/lib/paidServiceServer';
 
 export const maxDuration = 30;
 
@@ -170,7 +172,7 @@ async function getPhoneAiSystemPrompt(): Promise<string> {
 
 async function getGeminiApiKeyFromSecrets(): Promise<string | null> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseServiceRoleKey = await creditServiceKey();
 
   if (!supabaseUrl || !supabaseServiceRoleKey) return null;
 
@@ -207,6 +209,7 @@ const lastRequestTimeByIp = new Map<string, number>();
 const MIN_REQUEST_INTERVAL = 10000; // 10 seconds between requests
 
 function getClientIp(req: Request): string {
+  if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') return req.headers.get('cf-connecting-ip') || req.headers.get('x-nm-account') || 'unknown';
   const forwarded = req.headers.get('x-forwarded-for');
   if (!forwarded) return 'local';
   return forwarded.split(',')[0]?.trim() || 'local';
@@ -214,7 +217,9 @@ function getClientIp(req: Request): string {
 
 // ────── POST handler ──────
 
-export async function POST(req: Request) {
+export async function POST(req: Request) { return withPaidService(req, 'phone-ai', generateResult); }
+
+async function generateResult(req: Request) {
   try {
     // Rate limit
     const clientIp = getClientIp(req);
@@ -233,6 +238,10 @@ export async function POST(req: Request) {
     const body = await req.json();
     const { phoneNumber, profession, pairs, grade, stats, totalScore } = body;
 
+    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && (typeof phoneNumber !== 'string' || !/^\d{3}-?\d{3}-?\d{4}$/.test(phoneNumber)
+      || !Array.isArray(pairs) || !pairs.length || pairs.length > 9 || typeof profession !== 'string' || profession.length > 150)) {
+      return NextResponse.json({ error: 'กรุณาตรวจสอบเบอร์โทรและอาชีพ' }, { status: 400 });
+    }
     if (!phoneNumber || !profession || !pairs || !grade || !stats) {
       return NextResponse.json({ error: 'ข้อมูลไม่ครบถ้วน' }, { status: 400 });
     }
@@ -324,7 +333,7 @@ ${statsText}
 
         if (!response.ok) {
           const errorText = await response.text();
-          console.error(`[analyze-phone-ai] Model ${model} failed (${response.status}):`, errorText);
+          console.error(`[analyze-phone-ai] Model ${model} failed (${response.status})`);
           lastError = errorText;
 
           if (response.status === 429) {
@@ -355,7 +364,7 @@ ${statsText}
 
         const parsedResult = parseGeminiJsonSafely(resultText);
         if (!parsedResult) {
-          console.error('[analyze-phone-ai] Failed to parse JSON:', resultText.slice(0, 500));
+          console.error('[analyze-phone-ai] Failed to parse JSON');
           lastError = 'Invalid JSON from AI response';
           continue;
         }

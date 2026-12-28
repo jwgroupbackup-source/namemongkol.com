@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import { petNameUnlockSchema } from '@/lib/petNameApi';
+import { catalogPurchaseConflict } from '@/lib/catalogPurchase';
 import {
     createPetNameFingerprint,
     normalizePetNameFilters,
     PET_NAME_SET_SIZE,
+    PET_NAME_UNLOCK_COST,
 } from '@/lib/petNameAccess';
 import { buildPetNameQueryResponse, getPetNameAdminClient } from '@/lib/petNameServer';
 import { getPublicPetNames } from '@/lib/petNames';
@@ -16,18 +18,20 @@ const privateHeaders = { 'Cache-Control': 'private, no-store, max-age=0' };
 
 export async function POST(request: Request) {
     try {
-        const parsed = petNameUnlockSchema.safeParse(await request.json());
+        const parsed = petNameUnlockSchema.safeParse(await request.json().catch(() => null));
         if (!parsed.success) {
             return NextResponse.json({ success: false, error: 'ข้อมูลปลดล็อกไม่ถูกต้อง' }, { status: 400, headers: privateHeaders });
         }
 
         const supabase = await createClient();
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) {
+        const { data: { user }, error: authError } = await supabase.auth.getUser();
+        if (authError || !user || user.is_anonymous) {
             return NextResponse.json({ success: false, status: 'login_required' }, { status: 401, headers: privateHeaders });
         }
 
-        const admin = getPetNameAdminClient();
+        const conflict = catalogPurchaseConflict(request, user.id, PET_NAME_UNLOCK_COST);
+        if (conflict) return conflict;
+        const admin = await getPetNameAdminClient();
         if (!admin) {
             return NextResponse.json({ success: false, error: 'ระบบปลดล็อกยังไม่ได้ตั้งค่า' }, { status: 503, headers: privateHeaders });
         }
@@ -74,12 +78,17 @@ export async function POST(request: Request) {
             );
         }
 
-        const status = typeof data === 'object' && data && 'status' in data ? String(data.status) : 'unlocked';
+        const status = data?.status;
         if (status === 'insufficient_credits') {
             return NextResponse.json({ success: false, status, remainingCredits: Number(data.remaining_credits ?? 0) }, { status: 402, headers: privateHeaders });
         }
 
+        const unknownResult = () => NextResponse.json({
+            success: false, error: 'ยังยืนยันผลรายการไม่ได้ กรุณาค้นหาชุดเดิมเพื่อตรวจสิทธิ์ ระบบจะไม่หักซ้ำ',
+        }, { status: 503, headers: privateHeaders });
+        if (!['unlocked', 'already_unlocked'].includes(status)) return unknownResult();
         const response = await buildPetNameQueryResponse(parsed.data, supabase);
+        if (!response.isUnlocked || response.viewer.userId !== user.id || response.fingerprint !== fingerprint) return unknownResult();
         return NextResponse.json(
             { ...response, unlockStatus: status, remainingCredits: Number(data?.remaining_credits ?? response.viewer.credits ?? 0) },
             { headers: privateHeaders },

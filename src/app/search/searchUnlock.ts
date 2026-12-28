@@ -1,8 +1,8 @@
 import { thaksaConfig } from '@/data/thaksa';
 import { mergeUniqueNames } from './letterPreviews';
+import { SEARCH_UNLOCK_COUNT } from '@/lib/searchPurchase';
 
 const PAGE_SIZE = 50;
-const UNLOCK_AMOUNT = 20;
 const INCOMPLETE = 'โหลดรายชื่อชุดถัดไปไม่ครบ กรุณาลองใหม่อีกครั้ง';
 
 type Row = { name: string; numerology: number; suitableDays: string[] };
@@ -57,7 +57,7 @@ type UnlockRequest<T> = SearchStatus & {
     isCurrent: () => boolean;
     requestPage: (page: number) => Promise<SearchPage<T>>;
     confirm: (count: number) => Promise<boolean>;
-    deduct: () => PromiseLike<{ error: { message: string } | null }>;
+    deduct: (batch: T[]) => PromiseLike<{ error: { message: string } | null }>;
 };
 
 export async function unlockSearchNames<T extends Row>(request: UnlockRequest<T>) {
@@ -65,7 +65,7 @@ export async function unlockSearchNames<T extends Row>(request: UnlockRequest<T>
     if (!canUnlockSearch(request) || !isCurrent() || visibleCount >= total) return null;
 
     let { names, loadedPage } = request;
-    const unlockCount = Math.min(UNLOCK_AMOUNT, total - visibleCount);
+    const unlockCount = Math.min(SEARCH_UNLOCK_COUNT, total - visibleCount);
     if (!Number.isSafeInteger(total) || totalPages !== Math.ceil(total / PAGE_SIZE)
         || !Number.isSafeInteger(loadedPage) || loadedPage < 0 || loadedPage > totalPages
         || names.length < Math.max(visibleCount, Math.min(total, loadedPage * PAGE_SIZE)) || names.length > total) {
@@ -88,6 +88,6 @@ export async function unlockSearchNames<T extends Row>(request: UnlockRequest<T>
 
     if (names.length < visibleCount + unlockCount) throw new Error(INCOMPLETE);
     if (!await request.confirm(unlockCount) || !isCurrent()) return null;
-    const { error } = await request.deduct();
+    const { error } = await request.deduct(names.slice(visibleCount, visibleCount + unlockCount));
     return { names, loadedPage, unlockCount, error };
 }

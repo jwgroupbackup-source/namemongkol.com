@@ -5,6 +5,8 @@ import { Download, Smartphone, Monitor, Loader2, Sparkles, Crown, Lock, User, Ca
 import html2canvas from 'html2canvas';
 
 import { supabase } from '@/utils/supabase';
+import { confirmedDebit, topupHref, topupLabel } from '@/services/confirmedDebit';
+import { getEffectiveUserCredits } from '@/services/premiumSearchService';
 import { User as SupabaseUser } from '@supabase/supabase-js';
 import Link from 'next/link';
 
@@ -705,32 +707,28 @@ export default function StandaloneWallpaperGenerator() {
     useEffect(() => {
         const fetchUser = async () => {
             const { data: { session } } = await supabase.auth.getSession();
-            if (session?.user) {
+            if (session?.user && !session.user.is_anonymous) {
                 setUser(session.user);
-                const { data } = await supabase
-                    .from('user_profiles')
-                    .select('credits, welcome_credits, welcome_credits_granted_at')
-                    .eq('id', session.user.id)
-                    .maybeSingle();
-                if (data) {
-                    let total = data.credits ?? 0;
-                    if (data.welcome_credits && data.welcome_credits > 0 && data.welcome_credits_granted_at) {
-                        const grantedAt = new Date(data.welcome_credits_granted_at).getTime();
-                        if (Date.now() < grantedAt + 30 * 24 * 60 * 60 * 1000) {
-                            total += data.welcome_credits;
-                        }
-                    }
-                    setUserCredits(total);
-                }
+                setUserCredits(await getEffectiveUserCredits(session.user.id) ?? 0);
             }
         };
         fetchUser();
     }, []);
 
     const handleUnlock = async () => {
-        const Swal = (await import('sweetalert2')).default;
+        if (isGenerating || isPremiumUnlocked) return;
+        setIsGenerating(true);
+        try {
+            await confirmUnlock();
+        } finally {
+            setIsGenerating(false);
+        }
+    };
 
-        if (!user) {
+    const confirmUnlock = async () => {
+        const Swal = (await import('sweetalert2')).default;
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user || user.is_anonymous) {
             Swal.fire({
                 title: 'กรุณาเข้าสู่ระบบ',
                 text: 'ท่านต้องเข้าสู่ระบบก่อนจึงจะสามารถสร้างวอลเปเปอร์ส่วนตัวได้',
@@ -760,37 +758,37 @@ export default function StandaloneWallpaperGenerator() {
             return;
         }
 
-        if (userCredits < WALLPAPER_COST) {
+        const balance = await getEffectiveUserCredits(user.id);
+        if (balance === null) {
+            await Swal.fire('ตรวจสอบเครดิตไม่สำเร็จ', 'ยังไม่ได้หักเครดิต กรุณาลองอีกครั้ง', 'error');
+            return;
+        }
+        setUser(user);
+        setUserCredits(balance);
+        if (balance < WALLPAPER_COST) {
             Swal.fire({
                 title: 'เครดิตไม่เพียงพอ',
-                text: `ต้องใช้ ${WALLPAPER_COST} เครดิต (มี ${userCredits})`,
+                text: `ต้องใช้ ${WALLPAPER_COST} เครดิต (มี ${balance})`,
                 icon: 'error',
                 showCancelButton: true,
-                confirmButtonText: 'เติมเครดิต',
+                confirmButtonText: topupLabel,
                 cancelButtonText: 'ยกเลิก',
                 confirmButtonColor: '#10b981',
                 background: '#1e293b',
                 color: '#fff'
             }).then((res) => {
-                if (res.isConfirmed) window.location.href = '/topup';
+                if (res.isConfirmed) window.location.assign(topupHref);
             });
             return;
         }
 
         const templateInfo = template === 'birthday'
-            ? `<p><strong>วันเกิด:</strong> วัน${dayNames[day]}</p>`
-            : `<p><strong>แบบ:</strong> ${vessavanaThemes[vessavanaVariant as keyof typeof vessavanaThemes].name}</p>`;
+            ? `วัน${dayNames[day]}`
+            : vessavanaThemes[vessavanaVariant as keyof typeof vessavanaThemes].name;
 
         const confirm = await Swal.fire({
             title: 'สร้างวอลเปเปอร์ส่วนตัว',
-            html: `
-                <div style="text-align: left; color: #cbd5e1;">
-                    <p><strong>รูปแบบ:</strong> ${template === 'birthday' ? 'ตามวันเกิด' : 'ท้าวเวสสุวรรณ'}</p>
-                    <p><strong>ชื่อ:</strong> ${name} ${surname}</p>
-                    ${templateInfo}
-                    <p><strong>ราคา:</strong> ${WALLPAPER_COST} เครดิต</p>
-                </div>
-            `,
+            text: `${name} ${surname} · ${templateInfo} · ${WALLPAPER_COST} เครดิต`,
             icon: 'question',
             showCancelButton: true,
             confirmButtonText: `ยืนยัน (หัก ${WALLPAPER_COST} เครดิต)`,
@@ -802,132 +800,131 @@ export default function StandaloneWallpaperGenerator() {
 
         if (!confirm.isConfirmed) return;
 
+        const file = await prepareDownload().catch(() => null);
+        if (!file || (!wallpaperRef.current && !vessavanaWallpaperRef.current)) {
+            await Swal.fire('สร้างภาพไม่สำเร็จ', 'ยังไม่ได้หักเครดิต กรุณาลองอีกครั้ง', 'error');
+            return;
+        }
+        const { error } = await confirmedDebit('custom-wallpaper', user.id, WALLPAPER_COST, balance);
+        if (error) {
+            await Swal.fire('ตรวจสอบรายการเครดิต', error.message, 'error');
+            return;
+        }
+
+        setUserCredits(balance - WALLPAPER_COST);
+        setIsPremiumUnlocked(true);
+        window.dispatchEvent(new Event('force_credits_update'));
         try {
-            const { error } = await supabase.rpc('deduct_credits', { amount: WALLPAPER_COST });
-            if (error) throw error;
-
-            setUserCredits(prev => prev - WALLPAPER_COST);
-            setIsPremiumUnlocked(true);
-
-            const downloaded = await handleDownload(true);
-
-            Swal.fire({
+            file.click();
+            await Swal.fire({
                 icon: 'success',
-                title: downloaded ? 'สำเร็จ!' : 'ปลดล็อกสำเร็จ!',
-                text: downloaded
-                    ? 'ปลดล็อกและดาวน์โหลดวอลเปเปอร์เรียบร้อยแล้ว'
-                    : 'ปลดล็อกแล้ว แต่ดาวน์โหลดไม่สำเร็จ กรุณากดดาวน์โหลดอีกครั้ง',
-                background: '#1e293b',
-                color: '#fff',
-                timer: 2000,
-                showConfirmButton: false
+                title: 'ปลดล็อกสำเร็จ!',
+                text: 'หากไฟล์ไม่ถูกบันทึก กดดาวน์โหลดอีกครั้งได้โดยไม่เสียเครดิตเพิ่ม',
+                background: '#1e293b', color: '#fff', timer: 2500, showConfirmButton: false,
             });
-        } catch (error) {
-            console.error('Deduct error:', error);
-            Swal.fire({
-                icon: 'error',
-                title: 'เกิดข้อผิดพลาด',
-                text: 'ไม่สามารถตัดเครดิตได้ กรุณาลองใหม่',
-                background: '#1e293b',
-                color: '#fff'
-            });
+        } catch {
+            await Swal.fire('ปลดล็อกแล้ว', 'กรุณากดดาวน์โหลดอีกครั้งโดยไม่เสียเครดิตเพิ่ม', 'info');
         }
     };
 
-    const handleDownload = async (bypassPremiumCheck = false): Promise<boolean> => {
+    const prepareDownload = async () => {
         const targetRef = template === 'vessavana' ? vessavanaWallpaperRef : wallpaperRef;
-        if (!targetRef.current || (!isPremiumUnlocked && !bypassPremiumCheck)) return false;
+        if (!targetRef.current) throw new Error('Wallpaper unavailable');
+        // Ensure web fonts are fully loaded so text metrics match preview.
+        if (document.fonts?.ready) {
+            await document.fonts.ready;
+        }
 
-        setIsGenerating(true);
-        try {
-            // Ensure web fonts are fully loaded so text metrics match preview.
-            if (document.fonts?.ready) {
-                await document.fonts.ready;
-            }
+        const canvas = await html2canvas(targetRef.current, {
+            useCORS: true,
+            allowTaint: true,
+            backgroundColor: null,
+            width: dimensions.width,
+            height: dimensions.height,
+            windowWidth: dimensions.width,
+            windowHeight: dimensions.height,
+            scrollX: 0,
+            scrollY: 0,
+            scale: 1,
+            logging: false,
+            foreignObjectRendering: false,
+            onclone: (clonedDoc: Document) => {
+                // Remove global stylesheets in cloned document to avoid parser errors with unsupported color functions.
+                clonedDoc.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => node.remove());
 
-            const canvas = await html2canvas(targetRef.current, {
-                useCORS: true,
-                allowTaint: true,
-                backgroundColor: null,
-                width: dimensions.width,
-                height: dimensions.height,
-                windowWidth: dimensions.width,
-                windowHeight: dimensions.height,
-                scrollX: 0,
-                scrollY: 0,
-                scale: 1,
-                logging: false,
-                foreignObjectRendering: false,
-                onclone: (clonedDoc: Document) => {
-                    // Remove global stylesheets in cloned document to avoid parser errors with unsupported color functions.
-                    clonedDoc.querySelectorAll('style, link[rel="stylesheet"]').forEach((node) => node.remove());
+                const clonedTarget = clonedDoc.querySelector('[data-wallpaper-content="true"]') as HTMLElement | null;
+                if (clonedTarget) {
+                    clonedTarget.style.position = 'relative';
+                    clonedTarget.style.left = '0';
+                    clonedTarget.style.top = '0';
+                    clonedTarget.style.transform = 'none';
+                    clonedTarget.style.margin = '0';
 
-                    const clonedTarget = clonedDoc.querySelector('[data-wallpaper-content="true"]') as HTMLElement | null;
-                    if (clonedTarget) {
-                        clonedTarget.style.position = 'relative';
-                        clonedTarget.style.left = '0';
-                        clonedTarget.style.top = '0';
-                        clonedTarget.style.transform = 'none';
-                        clonedTarget.style.margin = '0';
+                    const originalTarget = targetRef.current;
+                    if (originalTarget) {
+                        const inlineComputedStyles = (original: Element, clone: Element) => {
+                            if (original instanceof HTMLElement && clone instanceof HTMLElement) {
+                                const computed = window.getComputedStyle(original);
+                                const supportedFallbackColor = 'rgb(255, 255, 255)';
+                                const unsupportedColorRegex = /lab\(|oklch\(|oklab\(|lch\(/;
 
-                        const originalTarget = targetRef.current;
-                        if (originalTarget) {
-                            const inlineComputedStyles = (original: Element, clone: Element) => {
-                                if (original instanceof HTMLElement && clone instanceof HTMLElement) {
-                                    const computed = window.getComputedStyle(original);
-                                    const supportedFallbackColor = 'rgb(255, 255, 255)';
-                                    const unsupportedColorRegex = /lab\(|oklch\(|oklab\(|lch\(/;
+                                const importantProps = [
+                                    'color', 'background-color', 'background', 'border-color',
+                                    'font-size', 'font-weight', 'font-family', 'font-style',
+                                    'text-align', 'padding', 'margin', 'width', 'height', 'display',
+                                    'flex-direction', 'align-items', 'justify-content', 'gap',
+                                    'position', 'top', 'left', 'right', 'bottom', 'transform',
+                                    'border-radius', 'border', 'opacity', 'overflow', 'letter-spacing',
+                                    'line-height', 'text-shadow', 'box-shadow', 'white-space',
+                                    'filter', 'backdrop-filter', 'z-index'
+                                ];
 
-                                    const importantProps = [
-                                        'color', 'background-color', 'background', 'border-color',
-                                        'font-size', 'font-weight', 'font-family', 'font-style',
-                                        'text-align', 'padding', 'margin', 'width', 'height', 'display',
-                                        'flex-direction', 'align-items', 'justify-content', 'gap',
-                                        'position', 'top', 'left', 'right', 'bottom', 'transform',
-                                        'border-radius', 'border', 'opacity', 'overflow', 'letter-spacing',
-                                        'line-height', 'text-shadow', 'box-shadow', 'white-space',
-                                        'filter', 'backdrop-filter', 'z-index'
-                                    ];
-
-                                    importantProps.forEach((prop) => {
-                                        let value = computed.getPropertyValue(prop);
-                                        if (value && unsupportedColorRegex.test(value)) {
-                                            if (prop.includes('background')) {
-                                                value = 'transparent';
-                                            } else if (prop.includes('shadow')) {
-                                                value = 'none';
-                                            } else {
-                                                value = supportedFallbackColor;
-                                            }
+                                importantProps.forEach((prop) => {
+                                    let value = computed.getPropertyValue(prop);
+                                    if (value && unsupportedColorRegex.test(value)) {
+                                        if (prop.includes('background')) {
+                                            value = 'transparent';
+                                        } else if (prop.includes('shadow')) {
+                                            value = 'none';
+                                        } else {
+                                            value = supportedFallbackColor;
                                         }
+                                    }
 
-                                        if (value) {
-                                            clone.style.setProperty(prop, value);
-                                        }
-                                    });
-                                }
-
-                                const originalChildren = Array.from(original.children);
-                                const cloneChildren = Array.from(clone.children);
-                                originalChildren.forEach((child, i) => {
-                                    if (cloneChildren[i]) {
-                                        inlineComputedStyles(child, cloneChildren[i]);
+                                    if (value) {
+                                        clone.style.setProperty(prop, value);
                                     }
                                 });
-                            };
+                            }
 
-                            inlineComputedStyles(originalTarget, clonedTarget);
-                        }
+                            const originalChildren = Array.from(original.children);
+                            const cloneChildren = Array.from(clone.children);
+                            originalChildren.forEach((child, i) => {
+                                if (cloneChildren[i]) {
+                                    inlineComputedStyles(child, cloneChildren[i]);
+                                }
+                            });
+                        };
+
+                        inlineComputedStyles(originalTarget, clonedTarget);
                     }
-                },
-            } as Parameters<typeof html2canvas>[1]);
+                }
+            },
+        } as Parameters<typeof html2canvas>[1]);
 
-            const link = document.createElement('a');
-            const templateName = template === 'vessavana' ? 'vessavana' : day;
-            link.download = `namemongkol-${name}-${templateName}-${Date.now()}.png`;
-            link.href = canvas.toDataURL('image/png');
-            link.click();
-            return true;
+        const link = document.createElement('a');
+        const templateName = template === 'vessavana' ? 'vessavana' : day;
+        link.download = `namemongkol-${name}-${templateName}-${Date.now()}.png`;
+        link.href = canvas.toDataURL('image/png');
+        if (link.href === 'data:,') throw new Error('Invalid wallpaper');
+        return link;
+    };
+
+    const handleDownload = async () => {
+        if (!isPremiumUnlocked || isGenerating) return;
+        setIsGenerating(true);
+        try {
+            (await prepareDownload()).click();
         } catch (error) {
             console.error('Download error:', error);
             // Show error to user
@@ -939,7 +936,6 @@ export default function StandaloneWallpaperGenerator() {
                 background: '#1e293b',
                 color: '#fff'
             });
-            return false;
         } finally {
             setIsGenerating(false);
         }
@@ -972,7 +968,7 @@ export default function StandaloneWallpaperGenerator() {
             {/* Input Form */}
             <div className="grid md:grid-cols-2 gap-6">
                 {/* Left - Form */}
-                <div className="space-y-6">
+                <fieldset disabled={isGenerating} className="min-w-0 space-y-6">
                     <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
                         {/* Template Selector */}
                         <div>
@@ -1171,7 +1167,7 @@ export default function StandaloneWallpaperGenerator() {
                             </p>
                         )}
                     </div>
-                </div>
+                </fieldset>
 
                 {/* Right - Preview */}
                 <div className="space-y-4">

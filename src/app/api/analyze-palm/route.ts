@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { withPaidService } from '@/lib/paidServiceServer';
+import { creditServiceKey } from '@/lib/creditServiceKey';
+import { createHash } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import {
   DEFAULT_PALM_SYSTEM_PROMPT,
@@ -155,6 +157,10 @@ function normalizeAnalysisResult(raw: unknown) {
   }
 
   // Scores (love / career / health)
+  if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+    if (input.isValidHand === false || input.is_valid_hand === false) return { isValidHand: false };
+    if (typeof input.summary !== 'string' || !input.summary.trim() || !input.scores || !input.line_analysis) return null;
+  }
   const rawScores = (input.scores && typeof input.scores === 'object' ? input.scores : {}) as Record<string, unknown>;
   const scores = {
     love: clamp(toNumber(rawScores.love, 50), 0, 100),
@@ -165,7 +171,8 @@ function normalizeAnalysisResult(raw: unknown) {
 
   // Line analysis
   const rawLineAnalysis = (input.line_analysis && typeof input.line_analysis === 'object' ? input.line_analysis : {}) as Record<string, unknown>;
-  console.log('[analyze-palm] line_analysis keys:', Object.keys(rawLineAnalysis), 'sample life_line:', JSON.stringify(rawLineAnalysis.life_line)?.slice(0, 300));
+  if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && !Object.values(rawLineAnalysis).some(line =>
+    normalizeLineAnalysis(line, '')?.description.trim())) return null;
   const lifeLine = normalizeLineAnalysis(rawLineAnalysis.life_line, 'เส้นชีวิต') ?? { title: 'เส้นชีวิต', description: 'ไม่สามารถวิเคราะห์ได้จากภาพ', highlights: [] };
   const headLine = normalizeLineAnalysis(rawLineAnalysis.head_line, 'เส้นสมอง') ?? { title: 'เส้นสมอง', description: 'ไม่สามารถวิเคราะห์ได้จากภาพ', highlights: [] };
   const heartLine = normalizeLineAnalysis(rawLineAnalysis.heart_line, 'เส้นหัวใจ') ?? { title: 'เส้นหัวใจ', description: 'ไม่สามารถวิเคราะห์ได้จากภาพ', highlights: [] };
@@ -420,7 +427,7 @@ async function getPalmPromptConfig(): Promise<PromptConfig> {
 
 async function getGeminiApiKeyFromSecrets(): Promise<string | null> {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const supabaseServiceRoleKey = await creditServiceKey();
 
   if (!supabaseUrl || !supabaseServiceRoleKey) return null;
 
@@ -463,10 +470,7 @@ const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 const CACHE_MAX_SIZE = 20;
 
 function getCacheKey(base64Data: string, promptVersion: string): string {
-  // Use first 200 + last 200 chars as a fingerprint (avoids hashing megabytes)
-  const head = base64Data.slice(0, 200);
-  const tail = base64Data.slice(-200);
-  return promptVersion + '::' + head + '::' + base64Data.length + '::' + tail;
+  return promptVersion + '::' + createHash('sha256').update(base64Data).digest('hex');
 }
 
 function pruneCache() {
@@ -490,6 +494,7 @@ const lastRequestTimeByIp = new Map<string, number>();
 const MIN_REQUEST_INTERVAL = 12500; // 12.5 seconds between requests (Free tier: 5 RPM)
 
 function getClientIp(req: Request): string {
+  if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') return req.headers.get('cf-connecting-ip') || req.headers.get('x-nm-account') || 'unknown';
   const forwarded = req.headers.get('x-forwarded-for');
   if (!forwarded) return 'local';
   return forwarded.split(',')[0]?.trim() || 'local';
@@ -526,6 +531,10 @@ async function generateResult(req: Request) {
     const body = await req.json();
     const { imageBase64 } = body;
 
+    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && (typeof imageBase64 !== 'string'
+      || imageBase64.length > 2_000_000 || !/^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/]+=*$/.test(imageBase64))) {
+      return NextResponse.json({ error: 'กรุณาเลือกภาพลายมือใหม่อีกครั้ง' }, { status: 400 });
+    }
     if (!imageBase64) {
       return NextResponse.json({ error: 'No image provided' }, { status: 400 });
     }
@@ -595,7 +604,9 @@ async function generateResult(req: Request) {
                       data: base64Data,
                     },
                   },
-                  { text: promptConfig.userPrompt },
+                  { text: process.env.NEXT_PUBLIC_CF_PREVIEW === '1'
+                    ? promptConfig.userPrompt + '\nหากไม่ใช่ภาพฝ่ามือหรืออ่านเส้นลายมือไม่ได้ ให้ตอบ {"isValidHand":false} เท่านั้น'
+                    : promptConfig.userPrompt },
                 ],
               },
             ],
@@ -609,7 +620,7 @@ async function generateResult(req: Request) {
 
         if (!response.ok) {
           const errorText = await response.text();
-          console.error('[analyze-palm] Model ' + model + ' failed (' + response.status + '):', errorText);
+          console.error('[analyze-palm] Model ' + model + ' failed (' + response.status + ')');
           lastError = errorText;
 
           if (response.status === 429) {
@@ -632,7 +643,6 @@ async function generateResult(req: Request) {
 
         const data = await response.json();
         const finishReason = data?.candidates?.[0]?.finishReason;
-        console.log('[analyze-palm] Raw response (finishReason=' + finishReason + '):', JSON.stringify(data).slice(0, 500));
 
         if (finishReason === 'MAX_TOKENS') {
           console.warn('[analyze-palm] Output truncated (MAX_TOKENS) — retrying with next model');
@@ -642,14 +652,14 @@ async function generateResult(req: Request) {
 
         const resultText = getGeminiTextFromResponse(data);
         if (!resultText) {
-          console.error('[analyze-palm] No text in response:', JSON.stringify(data));
+          console.error('[analyze-palm] No text in response');
           lastError = 'No text content in AI response';
           continue;
         }
 
         const parsedResult = parseGeminiJsonSafely(resultText);
         if (!parsedResult) {
-          console.error('[analyze-palm] Failed to parse JSON from AI response:', resultText.slice(0, 500));
+          console.error('[analyze-palm] Failed to parse JSON from AI response');
           lastError = 'Invalid JSON from AI response';
           continue;
         }
@@ -673,7 +683,7 @@ async function generateResult(req: Request) {
     }
 
     // All retries failed
-    console.error('[analyze-palm] All retries failed. Last error:', lastError);
+    console.error('[analyze-palm] All retries failed');
 
     // If all failures were 429 rate limits, return 429 to client
     if (last429RetryAfterSeconds !== null) {

@@ -18,7 +18,7 @@
     "gsc:weekly:name-seo": "node scripts/generate-gsc-weekly-report.js --preset name-seo",
     "gsc:weekly:pet-names": "node scripts/generate-gsc-weekly-report.js --preset pet-names",
     "dev:vinext": "vite dev --port 3001",
-    "prebuild:vinext": "node scripts/build-article-cards.mjs",
+    "prebuild:vinext": "node scripts/build-article-cards.mjs && node scripts/build-worker-cards.mjs",
     "build:vinext": "vite build",
     "start:vinext": "vite preview",
     "deploy:vinext": "cf deploy --prebuilt",

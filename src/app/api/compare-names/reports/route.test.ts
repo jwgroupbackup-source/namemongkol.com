@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+vi.mock('cloudflare:workers', () => ({ env: { NM_PREMIUM_SUPABASE_SECRET: 'worker-fixture' } }));
+afterEach(() => vi.unstubAllEnvs());
 const mocks = vi.hoisted(() => ({ user: { id: 'owner' } as { id: string } | null, rpc: vi.fn(), from: vi.fn(), service: true, history: { data: [], count: 0, error: null } as Record<string, unknown>, profile: { data: { credits: 10 }, error: null }, saved: { data: null, error: null } as Record<string, unknown>, access: {data:null,error:null} as Record<string,unknown>, eq: vi.fn() }));
 vi.mock('@/lib/comparisonReportServer', async importOriginal => {
     const actual = await importOriginal<typeof import('@/lib/comparisonReportServer')>();
@@ -19,6 +21,18 @@ beforeEach(() => {
     mocks.rpc.mockResolvedValue({ data: { status: 'unlocked', remaining_credits: 5, report: { id: 'saved', snapshot: buildComparisonSnapshot(input) } }, error: null });
 });
 describe('comparison report API', () => {
+    test('preview requires the same member to confirm 5 credits for a new report', async () => {
+        vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
+        expect(await (await POST(request(input, '?preview=1'))).json()).toMatchObject({ userId: 'owner', cost: 5 });
+        const charge = request();
+        charge.headers.set('X-NM-Account', 'another');
+        charge.headers.set('X-NM-Confirmed-Cost', '5');
+        expect((await POST(charge.clone())).status).toBe(409);
+        expect(mocks.rpc).not.toHaveBeenCalled();
+        charge.headers.set('X-NM-Account', 'owner');
+        expect((await POST(charge)).status).toBe(200);
+        expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('unlock_comparison_report', expect.objectContaining({ p_user_id: 'owner' }));
+    });
     test('does not let a new 5-credit report bypass extended comparison access',async()=>{const extended={...input,names:['ปัญญา','กานต์','ศิริ','ณัฐ']};expect((await POST(request(extended))).status).toBe(402);expect(mocks.rpc).not.toHaveBeenCalled();mocks.access={data:{id:'paid-access'},error:null};expect((await POST(request(extended))).status).toBe(200);});
     test('keeps previously purchased extended reports readable without retroactive charging',async()=>{mocks.saved={data:{id:'old-report'},error:null};mocks.access={data:null,error:{code:'42P01'}};expect((await POST(request({...input,names:['ปัญญา','กานต์','ศิริ','ณัฐ']},'?preview=1'))).status).toBe(200);expect(mocks.rpc).not.toHaveBeenCalled();});
     test('requires real authentication for history, quote, purchase and individual reports', async () => {

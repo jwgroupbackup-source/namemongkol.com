@@ -3,6 +3,7 @@
 import React from 'react';
 import { BadgeCheck, CalendarDays, ChevronDown, Coins, Search, ShieldCheck, Type } from 'lucide-react';
 import Link from 'next/link';
+import { topupHref, topupLabel } from '@/lib/topupDestination';
 import { useLanguage } from '@/components/LanguageProvider';
 
 interface PremiumHeaderProps {
@@ -67,7 +68,7 @@ export default function PremiumHeader({ totalNames, filteredCount, availableLett
                     </div>
                     <div className="flex shrink-0 items-end justify-between gap-3 md:mt-3">
                         <span className="hidden font-mono text-3xl font-black text-amber-200 md:inline">{credits !== null ? credits.toLocaleString('th-TH') : '—'}</span>
-                        <Link prefetch={false} href="/topup" className="inline-flex min-h-11 items-center justify-center rounded-lg border border-amber-400/50 px-3 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-400 hover:text-[#172033]">
+                        <Link prefetch={false} href={topupHref} title={topupLabel} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-amber-400/50 px-3 text-xs font-bold text-amber-200 transition-colors hover:bg-amber-400 hover:text-[#172033]">
                             เติมเครดิต
                         </Link>
                     </div>

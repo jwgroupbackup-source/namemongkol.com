@@ -19,6 +19,7 @@ import { getSumPrediction } from '@/data/sumPredictions';
 
 import { GEMINI_API_KEY_SECRET_KEY } from '@/lib/palmPromptDefaults';
 import { createClient } from '@supabase/supabase-js';
+import { creditServiceKey } from '@/lib/creditServiceKey';
 
 const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-2.5-flash';
 const TEXT_GEN_TIMEOUT_MS = 25_000;
@@ -28,7 +29,7 @@ async function getGeminiApiKey(): Promise<string | null> {
     if (envKey) return envKey;
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const supabaseServiceRoleKey = await creditServiceKey();
     if (!supabaseUrl || !supabaseServiceRoleKey) return null;
 
     try {
@@ -144,6 +145,9 @@ async function callGeminiTextAnalysis(
             console.warn('[aura-text] Invalid response structure:', Object.keys(parsed));
             return null;
         }
+        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && (typeof parsed.archetype !== 'string'
+            || !parsed.archetype.trim() || !parsed.personalityTraits.length
+            || typeof parsed.vibeAnalysis !== 'string' || !parsed.vibeAnalysis.trim())) return null;
 
         return parsed;
     } catch (err) {
@@ -354,6 +358,8 @@ export async function generateAuraResult(
         };
     }
 
+    // A paid preview must not turn a provider failure into a charge for sample data.
+    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') throw new Error('AI_TEXT_UNAVAILABLE');
     // Fallback to deterministic hash-based result
     console.log('[aura-text] Using fallback deterministic result');
     return generateFallbackResult(trimmed, purpose, gender);

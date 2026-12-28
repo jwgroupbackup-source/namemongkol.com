@@ -2,6 +2,7 @@ import 'server-only';
 
 import { createClient as createSupabaseAdmin } from '@supabase/supabase-js';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
+import { creditServiceKey } from '@/lib/creditServiceKey';
 import { getPublicPetNames } from '@/lib/petNames';
 import { analyzeExistingPetName, filterAndScorePetNames } from '@/lib/petNameScoring';
 import {
@@ -19,16 +20,16 @@ import type { PetNameFilters, ScoredPetName } from '@/types/petName';
 
 type UnlockRow = { result_slugs: string[] | null };
 
-export function getPetNameAdminClient() {
+export async function getPetNameAdminClient() {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const key = await creditServiceKey();
     if (!url || !key) return null;
     return createSupabaseAdmin(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
 }
 
 export async function getPetNameViewer(supabase: SupabaseClient): Promise<{ user: User | null; viewer: PetNameViewer }> {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return { user: null, viewer: { authenticated: false, credits: null } };
+    const { data: { user }, error } = await supabase.auth.getUser();
+    if (error || !user || user.is_anonymous) return { user: null, viewer: { authenticated: false, credits: null } };
 
     const { data: effective } = await supabase.rpc('get_effective_credits');
     const rpcCredits = effective && typeof effective === 'object' && 'total_credits' in effective
@@ -36,7 +37,7 @@ export async function getPetNameViewer(supabase: SupabaseClient): Promise<{ user
         : null;
 
     if (Number.isFinite(rpcCredits)) {
-        return { user, viewer: { authenticated: true, credits: rpcCredits } };
+        return { user, viewer: { authenticated: true, userId: user.id, credits: rpcCredits } };
     }
 
     const { data: profile } = await supabase
@@ -51,7 +52,7 @@ export async function getPetNameViewer(supabase: SupabaseClient): Promise<{ user
         if (Date.now() <= expiresAt) credits += profile.welcome_credits;
     }
 
-    return { user, viewer: { authenticated: true, credits } };
+    return { user, viewer: { authenticated: true, userId: user.id, credits } };
 }
 
 async function findSearchUnlock(supabase: SupabaseClient, fingerprint: string) {

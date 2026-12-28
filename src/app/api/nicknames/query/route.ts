@@ -44,7 +44,7 @@ export async function POST(request: Request) {
                 { success: false, error: 'ตรวจสอบบัญชีไม่สำเร็จ กรุณาลองใหม่' },
                 { status: 503, headers },
             );
-        if (!user)
+        if (!user || user.is_anonymous)
             return NextResponse.json(
                 queryNicknames(
                     { ...filters, view: 'all' },

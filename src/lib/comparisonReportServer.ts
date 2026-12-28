@@ -18,11 +18,10 @@ export function reportDatabaseFailure(error?: { code?: string } | null) {
 export async function reportAuth() {
     const client = await createClient();
     const { data: { user }, error } = await client.auth.getUser();
-    return { client, user: error ? null : user };
+    return { client, user: error || user?.is_anonymous ? null : user };
 }
-export function reportService() {
+export function reportService(key = process.env.SUPABASE_SERVICE_ROLE_KEY) {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
     return url && key ? createServiceClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
 }
 export function reportFingerprint(input: ComparisonInput) {

@@ -4,6 +4,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { topupHref, topupLabel } from '@/lib/topupDestination';
 import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
@@ -1012,7 +1013,7 @@ export default function ClientPage({ initialReviews = [] }: ClientPageProps) {
                                 {t('pages.reviews.bottomCta')}
                             </Link>
                             <Link prefetch={false}
-                                href="/topup"
+                                href={topupHref} title={topupLabel}
                                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-5 py-3 text-sm font-bold text-white transition-colors hover:border-amber-400/40 hover:bg-white/10 sm:w-auto"
                             >
                                 <CreditCard size={17} className="text-amber-300" />

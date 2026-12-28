@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
-import { X, Download, Smartphone, Monitor, Loader2, Sparkles, Crown, Lock, Star, Zap } from 'lucide-react';
+import { X, Download, Smartphone, Monitor, Loader2, Sparkles, Crown, Lock, Zap } from 'lucide-react';
 
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/utils/supabase';
+import { confirmedDebit, topupHref, topupLabel } from '@/services/confirmedDebit';
+import { getEffectiveUserCredits } from '@/services/premiumSearchService';
 import { User } from '@supabase/supabase-js';
 import Link from 'next/link';
 
@@ -261,41 +263,48 @@ export const CustomWallpaperGenerator: React.FC<CustomWallpaperGeneratorProps> =
     useEffect(() => {
         const getUser = async () => {
             const { data: { user } } = await supabase.auth.getUser();
-            setUser(user);
-            if (user) {
-                const { data } = await supabase
-                    .from('user_profiles')
-                    .select('credits, welcome_credits, welcome_credits_granted_at')
-                    .eq('id', user.id)
-                    .maybeSingle();
-                let total = data?.credits ?? 0;
-                if (data?.welcome_credits && data.welcome_credits > 0 && data?.welcome_credits_granted_at) {
-                    const grantedAt = new Date(data.welcome_credits_granted_at).getTime();
-                    if (Date.now() < grantedAt + 30 * 24 * 60 * 60 * 1000) {
-                        total += data.welcome_credits;
-                    }
-                }
-                setCredits(total);
-            }
+            const member = user && !user.is_anonymous ? user : null;
+            setUser(member);
+            if (member) setCredits(await getEffectiveUserCredits(member.id));
             setIsLoading(false);
         };
         getUser();
     }, []);
 
     const handleUnlock = async () => {
-        if (!user || credits === null || credits < CREDIT_COST) return;
-
+        if (!user || isGenerating || isPremiumUnlocked) return;
         setIsGenerating(true);
         try {
-            // Deduct credits
-            const { error } = await supabase.rpc('deduct_credits', { amount: CREDIT_COST });
-
-            if (error) throw error;
-
-            setCredits(credits - CREDIT_COST);
+            const Swal = (await import('sweetalert2')).default;
+            const balance = await getEffectiveUserCredits(user.id);
+            setCredits(balance);
+            if (balance === null || balance < CREDIT_COST) {
+                await Swal.fire('ตรวจสอบเครดิต', balance === null ? 'ตรวจสอบยอดไม่สำเร็จ กรุณาลองใหม่' : 'เครดิตไม่เพียงพอ', 'warning');
+                return;
+            }
+            const confirm = await Swal.fire({
+                title: 'ปลดล็อกวอลเปเปอร์ส่วนตัว',
+                text: `ใช้ ${CREDIT_COST} เครดิตเพื่อดาวน์โหลดวอลเปเปอร์ของ ${name} ${surname}`,
+                icon: 'question', showCancelButton: true, confirmButtonText: `ยืนยันใช้ ${CREDIT_COST} เครดิต`,
+                cancelButtonText: 'ยกเลิก', background: '#1e293b', color: '#fff',
+            });
+            if (!confirm.isConfirmed) return;
+            const file = await prepareDownload().catch(() => null);
+            if (!file || !wallpaperRef.current) {
+                await Swal.fire('สร้างภาพไม่สำเร็จ', 'ยังไม่ได้หักเครดิต กรุณาลองใหม่อีกครั้ง', 'error');
+                return;
+            }
+            const { error } = await confirmedDebit('custom-wallpaper', user.id, CREDIT_COST, balance);
+            if (error) {
+                await Swal.fire('ตรวจสอบรายการเครดิต', error.message, 'error');
+                return;
+            }
+            setCredits(balance - CREDIT_COST);
             setIsPremiumUnlocked(true);
-        } catch (error) {
-            console.error('Failed to unlock:', error);
+            window.dispatchEvent(new Event('force_credits_update'));
+            try { file.click(); } catch {
+                await Swal.fire('ปลดล็อกแล้ว', 'กรุณากดดาวน์โหลดอีกครั้งโดยไม่เสียเครดิตเพิ่ม', 'info');
+            }
         } finally {
             setIsGenerating(false);
         }
@@ -337,36 +346,42 @@ export const CustomWallpaperGenerator: React.FC<CustomWallpaperGeneratorProps> =
         });
     };
 
-    const handleDownload = async () => {
-        if (!wallpaperRef.current || isGenerating) return;
+    const prepareDownload = async () => {
+        if (!wallpaperRef.current) throw new Error('Wallpaper unavailable');
+        await document.fonts?.ready;
+        await new Promise(resolve => setTimeout(resolve, 300));
 
+        const element = wallpaperRef.current;
+
+        const html2canvas = (await import('html2canvas')).default;
+
+        const canvas = await html2canvas(element, {
+            scale: 2,
+            useCORS: true,
+            allowTaint: false,
+            backgroundColor: '#0f172a',
+            logging: false,
+            onclone: (clonedDoc: Document) => {
+                fixColorFunctions(clonedDoc);
+            },
+        } as Parameters<typeof html2canvas>[1]);
+
+        const image = canvas.toDataURL('image/png', 1.0);
+        const link = document.createElement('a');
+        link.href = image;
+        link.download = `wallpaper-${name}-${format}.png`;
+        if (image === 'data:,') throw new Error('Invalid wallpaper');
+        return link;
+    };
+
+    const handleDownload = async () => {
+        if (!isPremiumUnlocked || isGenerating) return;
         setIsGenerating(true);
         try {
-            await document.fonts.ready;
-            await new Promise(resolve => setTimeout(resolve, 300));
-
-            const element = wallpaperRef.current;
-
-            const html2canvas = (await import('html2canvas')).default;
-
-            const canvas = await html2canvas(element, {
-                scale: 3,
-                useCORS: true,
-                allowTaint: false,
-                backgroundColor: '#0f172a',
-                logging: false,
-                onclone: (clonedDoc: Document) => {
-                    fixColorFunctions(clonedDoc);
-                },
-            } as Parameters<typeof html2canvas>[1]);
-
-            const image = canvas.toDataURL('image/png', 1.0);
-            const link = document.createElement('a');
-            link.href = image;
-            link.download = `wallpaper-${name}-${format}.png`;
-            link.click();
-        } catch (error) {
-            console.error('Failed to generate wallpaper:', error);
+            (await prepareDownload()).click();
+        } catch {
+            const Swal = (await import('sweetalert2')).default;
+            await Swal.fire('ดาวน์โหลดไม่สำเร็จ', 'ลองอีกครั้งได้โดยไม่เสียเครดิตเพิ่ม', 'error');
         } finally {
             setIsGenerating(false);
         }
@@ -385,7 +400,7 @@ export const CustomWallpaperGenerator: React.FC<CustomWallpaperGeneratorProps> =
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0 }}
-                    onClick={onClose}
+                    onClick={isGenerating ? undefined : onClose}
                     className="absolute inset-0 bg-black/90 backdrop-blur-sm"
                 />
 
@@ -407,7 +422,7 @@ export const CustomWallpaperGenerator: React.FC<CustomWallpaperGeneratorProps> =
                             </div>
                         </div>
                         <button
-                            onClick={onClose}
+                            disabled={isGenerating} onClick={onClose}
                             className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
                         >
                             <X className="w-5 h-5" />
@@ -470,7 +485,7 @@ export const CustomWallpaperGenerator: React.FC<CustomWallpaperGeneratorProps> =
                         {/* Format Toggle */}
                         <div className="flex justify-center gap-2 bg-black/30 p-1 rounded-xl">
                             <button
-                                onClick={() => setFormat('mobile')}
+                                disabled={isGenerating} onClick={() => setFormat('mobile')}
                                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-medium transition-all ${format === 'mobile'
                                     ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-lg shadow-amber-500/30'
                                     : 'text-slate-400 hover:text-white hover:bg-white/5'
@@ -480,7 +495,7 @@ export const CustomWallpaperGenerator: React.FC<CustomWallpaperGeneratorProps> =
                                 มือถือ (9:16)
                             </button>
                             <button
-                                onClick={() => setFormat('desktop')}
+                                disabled={isGenerating} onClick={() => setFormat('desktop')}
                                 className={`flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg text-sm font-medium transition-all ${format === 'desktop'
                                     ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-lg shadow-amber-500/30'
                                     : 'text-slate-400 hover:text-white hover:bg-white/5'
@@ -508,9 +523,9 @@ export const CustomWallpaperGenerator: React.FC<CustomWallpaperGeneratorProps> =
                             <div className="space-y-3">
                                 <div className="flex items-center justify-between text-sm px-2">
                                     <span className="text-slate-400">เครดิตของคุณ:</span>
-                                    <span className="text-amber-400 font-bold">{credits} เครดิต</span>
+                                    <span className="text-amber-400 font-bold">{credits ?? '–'} เครดิต</span>
                                 </div>
-                                {credits !== null && credits >= CREDIT_COST ? (
+                                {credits === null || credits >= CREDIT_COST ? (
                                     <button
                                         onClick={handleUnlock}
                                         disabled={isGenerating}
@@ -530,11 +545,11 @@ export const CustomWallpaperGenerator: React.FC<CustomWallpaperGeneratorProps> =
                                     </button>
                                 ) : (
                                     <Link prefetch={false}
-                                        href="/topup"
+                                        href={topupHref}
                                         className="w-full py-3.5 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 text-white font-bold shadow-lg shadow-purple-500/30 hover:shadow-purple-500/50 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
                                     >
                                         <Zap className="w-5 h-5" />
-                                        เติมเครดิต (ต้องการ {CREDIT_COST} เครดิต)
+                                        {topupLabel} (ต้องการ {CREDIT_COST} เครดิต)
                                     </Link>
                                 )}
                             </div>
@@ -692,7 +707,7 @@ const getAdaptiveNameFontSize = (fullName: string, isMobile: boolean, canvasWidt
 };
 
 const WallpaperContent = React.forwardRef<HTMLDivElement, WallpaperContentProps>(
-    ({ name, surname, grade, totalScore, luckyNumbers, theme, gradeStyle, dayName, format, dimensions, isPremiumUnlocked, birthDay }, ref) => {
+    ({ name, surname, luckyNumbers, theme, dayName, format, dimensions, isPremiumUnlocked }, ref) => {
         const isMobile = format === 'mobile';
         const fullName = surname ? `${name} ${surname}` : name;
         const nameFontSize = getAdaptiveNameFontSize(fullName, isMobile, dimensions.width);

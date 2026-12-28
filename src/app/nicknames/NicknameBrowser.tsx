@@ -16,12 +16,14 @@ import {
     X,
 } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
+import { catalogTopupUrl, submitCatalogPurchase } from '@/lib/catalogPurchase';
 import {
     DEFAULT_NICKNAME_FILTERS,
     NICKNAME_DAYS,
     NICKNAME_GENDERS,
     NICKNAME_FREE_PER_INITIAL,
     NICKNAME_PREVIEW_POLICY,
+    NICKNAME_UNLOCK_COST,
     nicknameFilterParams,
     nicknameReturnUrl,
     normalizeNicknameFilters,
@@ -221,7 +223,7 @@ export default function NicknameBrowser({
     }
     const returnUrl = nicknameReturnUrl(filters);
     const loginUrl = `/login?redirect=${encodeURIComponent(returnUrl)}`;
-    const topupUrl = `/topup?returnTo=${encodeURIComponent(returnUrl)}`;
+    const topupUrl = `${catalogTopupUrl}?returnTo=${encodeURIComponent(returnUrl)}`;
     const plus = filters.group === 'aplus';
     const signedIn = Boolean(
         authId && (!plus || !body || body.viewer.authenticated),
@@ -269,13 +271,10 @@ export default function NicknameBrowser({
         };
         pending.current = submitted;
         try {
-            const response = await fetch('/api/nicknames/unlock', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(submitted),
-                cache: 'no-store',
-                signal: AbortSignal.timeout(20_000),
-            });
+            const response = await submitCatalogPurchase(
+                '/api/nicknames/unlock', submittedOwner, NICKNAME_UNLOCK_COST,
+                submitted, AbortSignal.timeout(20_000),
+            );
             const payload = await response.json();
             if (response.status === 409) {
                 pending.current = null;

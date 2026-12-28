@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+vi.mock('cloudflare:workers', () => ({ env: { NM_PREMIUM_SUPABASE_SECRET: 'worker-fixture' } }));
+afterEach(() => vi.unstubAllEnvs());
 const mocks = vi.hoisted(() => ({
     user: { id: 'owner', is_anonymous: false } as {
         id: string;
@@ -66,6 +68,18 @@ beforeEach(() => {
     });
 });
 describe('extended comparison debit API', () => {
+    test('preview exposes a free quote and binds the 10-credit debit to the same member', async () => {
+        vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
+        const quote = await POST(request(input, true));
+        expect(await quote.json()).toMatchObject({ userId: 'owner', cost: 10, status: 'confirmation_required' });
+        expect((await POST(request())).status).toBe(409);
+        const charge = request();
+        charge.headers.set('X-NM-Account', 'owner');
+        charge.headers.set('X-NM-Confirmed-Cost', '10');
+        expect(mocks.rpc).not.toHaveBeenCalled();
+        expect((await POST(charge)).status).toBe(200);
+        expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('unlock_comparison_access', expect.objectContaining({ p_user_id: 'owner' }));
+    });
     test('2–3 names remain free and need neither authentication nor database access', async () => {
         mocks.user = null;
         for (const n of [2, 3]) {

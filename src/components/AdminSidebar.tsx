@@ -3,8 +3,11 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LayoutDashboard, Users, FileText, Receipt, Menu, X, LogOut, ArrowLeft, CreditCard, Image, BookOpen, Smartphone, MessageCircle, BarChart3, PawPrint, Crown } from 'lucide-react';
+import { LayoutDashboard, Users, FileText, Receipt, Menu, X, LogOut, ArrowLeft, CreditCard, Image, BookOpen, Smartphone, MessageCircle, BarChart3, PawPrint, Crown, Settings } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
+import { previewAdminPages } from '@/lib/previewRoutes';
+
+const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 
 export const AdminSidebar = () => {
     const [isOpen, setIsOpen] = useState(false);
@@ -14,11 +17,16 @@ export const AdminSidebar = () => {
     const toggleSidebar = () => setIsOpen(!isOpen);
 
     const handleLogout = async () => {
+        if (preview) {
+            await supabase.auth.signOut({ scope: 'local' });
+            window.location.replace('/login');
+            return;
+        }
         await supabase.auth.signOut();
         router.push('/login');
     };
 
-    const menuItems = [
+    const allItems = [
         { name: 'Dashboard', icon: LayoutDashboard, path: '/admin' },
         { name: 'จัดการรายชื่อ', icon: FileText, path: '/admin/names' },
         { name: 'รายชื่อที่เคยวิเคราะห์', icon: FileText, path: '/admin/analysis-results' },
@@ -36,6 +44,11 @@ export const AdminSidebar = () => {
         { name: 'ผู้เข้าชมรายวัน', icon: BarChart3, path: '/admin/page-traffic' },
         { name: 'Google Search Console', icon: BarChart3, path: '/admin/search-console' },
     ];
+
+    const menuItems = preview
+        ? [...allItems.filter(item => previewAdminPages.includes(item.path)),
+            { name: 'ตั้งค่าระบบ', icon: Settings, path: '/admin/settings' }]
+        : allItems;
 
     return (
         <>

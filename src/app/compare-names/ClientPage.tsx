@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
 import { comparisonCost } from '@/lib/comparisonPricing';
+import { catalogTopupUrl, submitCatalogPurchase } from '@/lib/catalogPurchase';
 import type { ComparisonInput } from '@/lib/comparisonReport';
 import { thaksaConfig } from '@/data/thaksaConfig';
 import {
@@ -51,6 +52,7 @@ export default function CompareNamesClient() {
     const purchaseVersion = useRef(0);
     const purchaseDialog = useRef<HTMLDialogElement>(null);
     const [quote, setQuote] = useState<{
+        userId: string;
         input: ComparisonInput;
         balance: number;
         cost: number;
@@ -237,11 +239,13 @@ export default function CompareNamesClient() {
             }
             if (
                 body.status !== 'confirmation_required' ||
+                !body.userId ||
                 body.cost !== 10 ||
                 !Number.isFinite(body.remainingCredits)
             )
                 throw new Error('ไม่สามารถตรวจสอบราคาได้ กรุณาลองใหม่');
             setQuote({
+                userId: body.userId,
                 input,
                 balance: body.remainingCredits,
                 cost: body.cost,
@@ -271,13 +275,10 @@ export default function CompareNamesClient() {
         setPurchaseError('');
         const version = ++purchaseVersion.current;
         try {
-            const response = await fetch('/api/compare-names/compare', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(quote.input),
-                cache: 'no-store',
-                signal: AbortSignal.timeout(15000),
-            });
+            const response = await submitCatalogPurchase(
+                '/api/compare-names/compare', quote.userId, quote.cost,
+                quote.input, AbortSignal.timeout(15000),
+            );
             if (version !== purchaseVersion.current) return;
             if (response.status === 401) {
                 purchaseDialog.current?.close();
@@ -303,6 +304,7 @@ export default function CompareNamesClient() {
             purchaseDialog.current?.close();
             setQuote(null);
             showResult(body.rows);
+            window.dispatchEvent(new Event('force_credits_update'));
             void trackEvent(
                 'compare_names.extended.' +
                     (body.status === 'already_unlocked' ? 'reopen' : 'success'),
@@ -590,7 +592,7 @@ export default function CompareNamesClient() {
                             </button>
                             {quote.balance < quote.cost ? (
                                 <Link
-                                    href="/topup?redirect=%2Fcompare-names"
+                                    href={`${catalogTopupUrl}?redirect=%2Fcompare-names`}
                                     onClick={(event) => {
                                         if (!saveDraft(quote.input))
                                             event.preventDefault();

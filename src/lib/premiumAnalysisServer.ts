@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
 import { reportAuth, reportFailure, reportResponse } from './comparisonReportServer';
 import { commerceService } from './commerceServer';
+import { creditServiceKey } from './creditServiceKey';
 import { buildPremiumNameCatalog } from './premiumNameCatalog';
 import { fetchPublicPremiumNameDetails } from './premiumNameDetails';
 import { calculateEffectiveCredits } from '@/utils/credits';
@@ -11,10 +13,29 @@ import { z } from 'zod';
 const unavailable = () => reportFailure(503, 'ยังยืนยันรายการไม่ได้ กรุณาลองรายการเดิมอีกครั้งเพื่อตรวจสอบผล ระบบจะไม่หักเครดิตซ้ำ');
 const selection = 'id,user_id,input,snapshot,unlocked_at,context';
 
+// Read the dedicated Worker binding only after authentication. Other preview
+// routes must continue to use their anonymous or session-scoped clients.
+async function premiumAnalysisService() {
+    if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1') return commerceService();
+    const key = await creditServiceKey();
+    if (!key) throw new Error('Premium service unavailable');
+    return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+}
+
 export async function runPremiumAnalysis(request: Request) {
     try {
         const { user } = await reportAuth();
         if (!user || user.is_anonymous) return reportFailure(401, 'กรุณาเข้าสู่ระบบ');
+        const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+        if (preview && request.headers.get('x-nm-account') !== user.id) {
+            return reportFailure(409, 'บัญชีที่เข้าสู่ระบบเปลี่ยนไป กรุณาตรวจสอบบัญชีแล้วยืนยันอีกครั้ง');
+        }
+        if (preview && (request.headers.get('x-nm-confirmed-cost') !== String(LEGACY_PREMIUM_COST)
+            || !/^\d+$/.test(request.headers.get('x-nm-expected-balance') ?? ''))) {
+            return reportFailure(400, 'กรุณาโหลดหน้าใหม่และยืนยันจำนวนเครดิตก่อนทำรายการ');
+        }
         let body: unknown;
         try {
             const raw = await request.text();
@@ -25,7 +46,7 @@ export async function runPremiumAnalysis(request: Request) {
         if (!parsed.success) return reportFailure(400, 'กรุณาตรวจสอบนามสกุล วันเกิด เวลาเกิด และรายการวิเคราะห์');
         const { requestId, input } = parsed.data;
         const inputHash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
-        const service = commerceService();
+        const service = await premiumAnalysisService();
         const { data: previous, error: previousError } = await service.from('premium_analysis_drafts')
             .select(selection).eq('id', requestId).eq('user_id', user.id).maybeSingle();
         if (previousError) return unavailable();
@@ -40,7 +61,11 @@ export async function runPremiumAnalysis(request: Request) {
                 remainingCredits: calculateEffectiveCredits(profile), alreadyCompleted: true });
         }
         if (profile.tier !== 'vvip') return reportFailure(403, 'บริการนี้สำหรับสมาชิก VVIP');
-        if (calculateEffectiveCredits(profile) < LEGACY_PREMIUM_COST) return reportFailure(402, 'เครดิตไม่เพียงพอ ไม่มีการหักเครดิต');
+        const balance = calculateEffectiveCredits(profile);
+        if (balance < LEGACY_PREMIUM_COST) return reportFailure(402, 'เครดิตไม่เพียงพอ ไม่มีการหักเครดิต');
+        if (preview && request.headers.get('x-nm-expected-balance') !== String(balance)) {
+            return reportFailure(409, 'ยอดเครดิตเปลี่ยนไป กรุณาตรวจสอบยอดและยืนยันใหม่ ยังไม่มีการหักเครดิต');
+        }
 
         // Civil-date construction preserves the browser's original weekday rule,
         // independently of the server's timezone, including births before 06:00.
@@ -70,7 +95,7 @@ export async function recoverPremiumAnalysis(request: Request) {
         if (!user || user.is_anonymous) return reportFailure(401, 'กรุณาเข้าสู่ระบบ');
         const id = z.uuid().safeParse(new URL(request.url).searchParams.get('requestId'));
         if (!id.success) return reportFailure(400, 'เลขรายการไม่ถูกต้อง');
-        const service = commerceService();
+        const service = await premiumAnalysisService();
         const { data, error } = await service.from('premium_analysis_drafts').select(selection)
             .eq('id', id.data).eq('user_id', user.id).maybeSingle();
         if (error) return unavailable();

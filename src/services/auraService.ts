@@ -8,6 +8,7 @@ import type { AuraResult } from '@/data/auraAnalysis';
 import { AURA_AI_SYSTEM_PROMPT } from '@/data/auraAnalysis';
 import { GEMINI_API_KEY_SECRET_KEY } from '@/lib/palmPromptDefaults';
 import { createClient } from '@supabase/supabase-js';
+import { creditServiceKey } from '@/lib/creditServiceKey';
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -121,7 +122,7 @@ async function getGeminiApiKey(): Promise<string | null> {
     if (envKey) return envKey;
 
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const supabaseServiceRoleKey = await creditServiceKey();
     if (!supabaseUrl || !supabaseServiceRoleKey) return null;
 
     try {
@@ -153,15 +154,15 @@ function buildCacheKey(name: string, purpose: string, gender: string | undefined
 // Supabase Storage helpers
 // ---------------------------------------------------------------------------
 
-function getSupabaseAdmin() {
+async function getSupabaseAdmin() {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const key = await creditServiceKey();
     if (!url || !key) return null;
     return createClient(url, key);
 }
 
 async function checkCachedImage(cacheKey: string): Promise<string | null> {
-    const supabase = getSupabaseAdmin();
+    const supabase = await getSupabaseAdmin();
     if (!supabase) return null;
 
     const filePath = `generated/${cacheKey}.png`;
@@ -178,7 +179,7 @@ async function checkCachedImage(cacheKey: string): Promise<string | null> {
 }
 
 async function uploadGeneratedImage(cacheKey: string, imageBytes: Uint8Array): Promise<string | null> {
-    const supabase = getSupabaseAdmin();
+    const supabase = await getSupabaseAdmin();
     if (!supabase) return null;
 
     const filePath = `generated/${cacheKey}.png`;

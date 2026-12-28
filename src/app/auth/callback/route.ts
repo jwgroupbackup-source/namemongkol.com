@@ -1,15 +1,19 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
-import { authPagePath, safeAuthRedirect } from '@/lib/authRedirect';
+import { authPagePath, previewReturnCookie, safeAuthRedirect } from '@/lib/authRedirect';
 
 export async function GET(request: Request) {
     const { searchParams, origin } = new URL(request.url);
     const code = searchParams.get('code');
-    const next = safeAuthRedirect(searchParams.get('next'));
+    const cookieStore = await cookies();
+    const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+    const next = safeAuthRedirect(preview ? cookieStore.get(previewReturnCookie)?.value : searchParams.get('next'));
+    if (preview && cookieStore.has(previewReturnCookie)) {
+        cookieStore.set(previewReturnCookie, '', { path: '/', secure: true, sameSite: 'lax', maxAge: 0 });
+    }
 
     if (code) {
-        const cookieStore = await cookies();
         const supabase = createServerClient(
             process.env.NEXT_PUBLIC_SUPABASE_URL!,
             process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,

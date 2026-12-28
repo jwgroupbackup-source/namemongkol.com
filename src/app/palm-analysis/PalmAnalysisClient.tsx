@@ -7,8 +7,10 @@ import PalmResults from '@/components/palm-analysis/PalmResults';
 import { PalmAnalysisResult } from '@/types/palm-analysis';
 import { supabase } from '@/utils/supabase';
 import { getEffectiveCredits } from '@/utils/credits';
+import { paidAnalysisCosts, submitPaidAnalysis } from '@/lib/paidAnalysis';
 
-const PALM_ANALYSIS_COST = 20;
+const PALM_ANALYSIS_COST = paidAnalysisCosts.palm;
+const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 
 // Compress image adaptively to reduce Gemini API token usage and speed up processing.
 // Strategy: resize first, then lower JPEG quality/width until payload is near target size.
@@ -218,37 +220,9 @@ export default function PalmAnalysisClient() {
   const [result, setResult] = useState<PalmAnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
-  const [, setUserCredits] = useState<number | null>(null);
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const inFlightRef = useRef(false);
-  const paidRequestRef = useRef<{ key: string; id: string } | null>(null);
-
-  // Fetch user credits on mount + listen for auth changes
-  useEffect(() => {
-    const fetchCredits = async () => {
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          const credits = await getEffectiveCredits(user.id);
-          setUserCredits(credits.total);
-        }
-      } catch {
-        // Not logged in
-      }
-    };
-    fetchCredits();
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      if (session?.user) {
-        const credits = await getEffectiveCredits(session.user.id);
-        setUserCredits(credits.total);
-      } else {
-        setUserCredits(null);
-      }
-    });
-
-    return () => { subscription.unsubscribe(); };
-  }, []);
+  const paidRequestRef = useRef<{ userId: string; key: string; id: string; compressed: string } | null>(null);
 
   // Called when user clicks "วิเคราะห์รูปใหม่" to clear all previous state
   const handleReset = useCallback(() => {
@@ -289,7 +263,7 @@ export default function PalmAnalysisClient() {
 
       // Step 1: Auth check
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
+      if (!user || user.is_anonymous) {
         const authResult = await Swal.fire({
           title: '🔒 กรุณาเข้าสู่ระบบ',
           html: '<p style="color:#cbd5e1">คุณต้องเข้าสู่ระบบก่อนจึงจะใช้งานวิเคราะห์ลายมือได้</p>',
@@ -310,9 +284,7 @@ export default function PalmAnalysisClient() {
 
       // Step 2: Credit check
       const latestCredits = await getEffectiveCredits(user.id);
-      setUserCredits(latestCredits.total);
-
-      const retryingRequest = paidRequestRef.current?.key === imageBase64;
+      const retryingRequest = paidRequestRef.current?.key === imageBase64 && paidRequestRef.current.userId === user.id;
       if (latestCredits.total < PALM_ANALYSIS_COST && !retryingRequest) {
         const topupResult = await Swal.fire({
           title: '💰 เครดิตไม่เพียงพอ',
@@ -327,7 +299,8 @@ export default function PalmAnalysisClient() {
           customClass: { popup: 'rounded-2xl border border-[#ddddf0] shadow-xl' },
         });
         if (topupResult.isConfirmed) {
-          router.push('/topup');
+          if (isPreview) window.location.assign('https://www.namemongkol.com/topup');
+          else router.push('/topup');
         }
         return;
       }
@@ -335,10 +308,10 @@ export default function PalmAnalysisClient() {
       // Step 3: Confirmation
       const confirmResult = await Swal.fire({
         title: '✨ ยืนยันการวิเคราะห์',
-        html: retryingRequest ? '<p>ตรวจสอบผลของรายการเดิม หากทำสำเร็จแล้วจะไม่ใช้เครดิตซ้ำ</p>' : `<p style="color:#cbd5e1">การวิเคราะห์ลายมือจะใช้ <strong style="color:#fbbf24">${PALM_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#34d399">${latestCredits.total} เครดิต</strong> (คงเหลือ ${latestCredits.total - PALM_ANALYSIS_COST} เครดิต)</p>`,
+        html: retryingRequest ? `<p>ถ้ามีผลเดิมจะเปิดให้โดยไม่หักซ้ำ หากยังไม่มีผลจะวิเคราะห์ใหม่และใช้ ${PALM_ANALYSIS_COST} เครดิตเมื่อสำเร็จ คุณมี ${latestCredits.total} เครดิต</p>` : `<p style="color:#1a1a3e">การวิเคราะห์ลายมือจะใช้ <strong style="color:#92400e">${PALM_ANALYSIS_COST} เครดิต</strong></p><p style="color:#1a1a3e;margin-top:4px">คุณมี <strong style="color:#047857">${latestCredits.total} เครดิต</strong> (คงเหลือ ${latestCredits.total - PALM_ANALYSIS_COST} เครดิต)</p>`,
         icon: 'question',
         showCancelButton: true,
-        confirmButtonText: retryingRequest ? 'ตรวจสอบรายการเดิม' : `ยืนยัน (ใช้ ${PALM_ANALYSIS_COST} เครดิต)`,
+        confirmButtonText: retryingRequest ? `ยืนยัน (สูงสุด ${PALM_ANALYSIS_COST} เครดิต)` : `ยืนยัน (ใช้ ${PALM_ANALYSIS_COST} เครดิต)`,
         cancelButtonText: 'ยกเลิก',
         background: '#ffffff',
         color: '#1a1a3e',
@@ -347,29 +320,23 @@ export default function PalmAnalysisClient() {
       });
       if (!confirmResult.isConfirmed) return;
 
-      if (paidRequestRef.current?.key !== imageBase64) paidRequestRef.current = { key: imageBase64, id: crypto.randomUUID() };
-
       // Proceed with analysis
       setIsAnalyzing(true);
       setError(null);
       setResult(null);
 
-      // Compress image before sending
-      const compressed = await compressImage(imageBase64);
+      // Reuse the exact same encoded bytes and request ID to recover a lost response.
+      if (!retryingRequest || !paidRequestRef.current) {
+        paidRequestRef.current = { userId: user.id, key: imageBase64, id: crypto.randomUUID(), compressed: await compressImage(imageBase64) };
+      }
 
       // ── Fix: Add timeout to prevent infinite spinner ──
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 40_000);
+      const timeoutId = setTimeout(() => controller.abort(), isPreview ? 105_000 : 50_000);
 
       try {
-        const response = await fetch('/api/analyze-palm', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ imageBase64: compressed, requestId: paidRequestRef.current!.id }),
-          signal: controller.signal,
-        });
+        const response = await submitPaidAnalysis('palm', user.id, latestCredits.total,
+          { imageBase64: paidRequestRef.current.compressed, requestId: paidRequestRef.current.id }, controller.signal);
         clearTimeout(timeoutId);
 
         const data = await safeParseResponseBody(response);

@@ -1,4 +1,5 @@
 import { supabase } from '@/utils/supabase';
+import { confirmedDebit } from './confirmedDebit';
 import type { PremiumNameData } from '@/utils/premiumDataParser';
 import type { LeadingCharType } from '@/app/premium-search/premiumSearchUtils';
 
@@ -29,10 +30,6 @@ export const getEffectiveUserCredits = async (userId: string): Promise<number | 
     return total;
 };
 
-export const deductCredits = async (amount: number): Promise<void> => {
-    const { error } = await supabase.rpc('deduct_credits', { amount });
-    if (error) throw error;
-};
 
 export const getUserTier = async (userId: string): Promise<string> => {
     const { data: profile } = await supabase
@@ -53,6 +50,27 @@ export interface SavePremiumUnlockHistoryParams {
     unlockedNames: PremiumNameData[];
 }
 
+export async function deductCredits(
+    amount: number,
+    balance: number,
+    params: SavePremiumUnlockHistoryParams,
+): Promise<{ recorded?: boolean }> {
+    const { userId, selectedDay, targetScore, leadingCharType, selectedLetter, unlockedNames } = params;
+    const { error, recorded } = await confirmedDebit('premium-search', userId, amount, balance, {
+        history: {
+            selectedDay,
+            selectedScore: targetScore || 'All',
+            leadingChar: leadingCharType,
+            selectedLetter: selectedLetter ?? '',
+            // Only send the latest batch. Older visible rows have already been recorded.
+            names: unlockedNames.slice(-20).map(({ name, totalScore, suitableDays, scoreBreakdown }) =>
+                ({ name, totalScore, suitableDays, scoreBreakdown })),
+        },
+    });
+    if (error) throw new Error(error.message);
+    return { recorded };
+}
+
 export const savePremiumUnlockHistoryIfEligible = async ({
     userId,
     selectedDay,
@@ -61,11 +79,13 @@ export const savePremiumUnlockHistoryIfEligible = async ({
     selectedLetter,
     unlockedNames,
 }: SavePremiumUnlockHistoryParams): Promise<void> => {
+    // The preview server handles tier checks and history as part of the debit request.
+    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') return;
     const tier = await getUserTier(userId);
     if (tier !== 'pro' && tier !== 'vvip') return;
 
     await supabase.rpc('cleanup_analysis_history_by_tier');
-    await supabase.from('analysis_history').insert({
+    const { error } = await supabase.from('analysis_history').insert({
         user_id: userId,
         type: 'gacha',
         input_data: { selectedDay, selectedScore: targetScore || 'All', leadingChar: leadingCharType, selectedLetter },
@@ -76,4 +96,5 @@ export const savePremiumUnlockHistoryIfEligible = async ({
             notes: item.scoreBreakdown
         }))
     });
+    if (error) throw error;
 };

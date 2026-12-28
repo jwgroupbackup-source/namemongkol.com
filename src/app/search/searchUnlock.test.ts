@@ -38,6 +38,7 @@ describe('search unlock', () => {
         expect(result?.names.slice(10, 30)).toEqual(rows(0, 20));
         expect(request.confirm).toHaveBeenCalledWith(20);
         expect(request.deduct).toHaveBeenCalledTimes(1);
+        expect(request.deduct).toHaveBeenCalledWith(rows(0, 20));
     });
 
     test('uses fully loaded rows without another request', async () => {

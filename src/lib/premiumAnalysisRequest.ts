@@ -3,6 +3,21 @@ import { z } from 'zod';
 export const LEGACY_PREMIUM_COST = 30;
 export const LEGACY_PREMIUM_FLOW = 'legacy_vvip_v1';
 
+export const premiumUnavailableMessage = 'ยังยืนยันผลไม่ได้ กรุณาลองรายการเดิมอีกครั้ง ระบบจะตรวจสอบเลขรายการก่อนหักเครดิต';
+
+export async function readPremiumResponse(response: Response) {
+    // A proxy can return plain text or HTML even when the API uses JSON.
+    const data = await response.json().catch(() => null);
+    if (!data || typeof data !== 'object') throw new Error(premiumUnavailableMessage);
+    if (!response.ok || data.success !== true) {
+        throw new Error(typeof data.error === 'string' && data.error ? data.error : premiumUnavailableMessage);
+    }
+    if (!Array.isArray(data.results) || !data.results.length || !Number.isFinite(data.remainingCredits)) {
+        throw new Error(premiumUnavailableMessage);
+    }
+    return data;
+}
+
 export const premiumAnalysisInputSchema = z.object({
     surname: z.string().trim().min(1).max(100).regex(/^[\p{L}\p{M}\s'-]+$/u),
     birthDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(value => {

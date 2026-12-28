@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Sparkles, Target, Lightbulb, Compass, Loader2, Crown, ChevronRight } from 'lucide-react';
 import type { PhoneAiAnalysis } from '@/types';
+import { PHONE_AI_COST } from '@/lib/phoneAiPromptDefaults';
 
 // ────── Score Gauge Component ──────
 const ScoreGauge = ({ score }: { score: number }) => {
@@ -219,6 +220,7 @@ export const PhoneAiAnalysisSection: React.FC<PhoneAiAnalysisSectionProps> = ({
                     <input
                         type="text"
                         value={profession}
+                        maxLength={150}
                         onChange={(e) => onProfessionChange(e.target.value)}
                         onFocus={() => setShowSuggestions(true)}
                         onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
@@ -252,16 +254,16 @@ export const PhoneAiAnalysisSection: React.FC<PhoneAiAnalysisSectionProps> = ({
                 {/* CTA Button */}
                 <button
                     onClick={onRequestAnalysis}
-                    disabled={!profession.trim() || isLoading}
+                    disabled={profession.trim().length < 2 || isLoading}
                     className={`
                         w-full py-3.5 rounded-xl font-bold shadow-lg transition-all transform flex items-center justify-center gap-2 text-sm relative z-10
-                        ${profession.trim()
+                        ${profession.trim().length >= 2
                             ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white hover:from-amber-400 hover:to-orange-500 shadow-amber-500/20 hover:scale-[1.02] active:scale-95 cursor-pointer'
                             : 'bg-slate-100 text-slate-400 border border-[#ddddf0] cursor-not-allowed'}
                     `}
                 >
                     <Sparkles className="w-4 h-4" />
-                    วิเคราะห์ด้วย AI (10 เครดิต)
+                    วิเคราะห์ด้วย AI ({PHONE_AI_COST} เครดิต)
                     <ChevronRight className="w-4 h-4" />
                 </button>
 

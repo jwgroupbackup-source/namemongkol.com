@@ -1,6 +1,7 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
+import { creditServiceKey } from '@/lib/creditServiceKey';
 import type { AuspiciousNickname } from '@/types/auspiciousNickname';
 import {
     NICKNAME_CATALOG_VERSION,
@@ -11,7 +12,7 @@ import {
 export const getPremiumNicknameCatalog = unstable_cache(
     async (): Promise<AuspiciousNickname[]> => {
         const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        const key = await creditServiceKey();
         if (!url || !key)
             throw new Error('Paid nickname catalog is not configured');
         const admin = createClient(url, key, {
