@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { topupHref, topupLabel } from '@/lib/topupDestination';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogIn, LogOut, Sparkles, Zap, Crown } from 'lucide-react';
@@ -233,7 +234,7 @@ export const TopNav = () => {
                                         <span>{credits ?? 0}</span>
                                     </div>
                                     <Link prefetch={false}
-                                        href="/topup"
+                                        href={topupHref} title={topupLabel}
                                         onClick={() => setIsOpen(false)}
                                         className="text-[10px] text-emerald-950 hover:text-emerald-900 font-bold bg-emerald-400 hover:bg-emerald-300 px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-500/20 hover:-translate-y-0.5"
                                     >

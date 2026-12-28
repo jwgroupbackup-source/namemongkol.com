@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { previewAdminApis, previewAdminPages, previewReadQueries } from '../src/lib/previewRoutes.ts';
+import { previewAdminApis, previewAdminPages, previewCreditPosts, previewReadQueries } from '../src/lib/previewRoutes.ts';
 
 const base = new URL(process.argv[2] || 'http://127.0.0.1:4196');
 assert.ok(
@@ -29,7 +29,7 @@ async function check(path, expected = 200, method = 'GET', options = {}) {
     assert.equal(result.headers.has('set-cookie'), false);
   }
   if (previewAdminPages.includes(path) || previewAdminApis.includes(path) || previewReadQueries.includes(path)
-    || path.startsWith('/api/compare-names/reports')
+    || path.startsWith('/api/compare-names/reports') || previewCreditPosts.includes(path) || path === '/api/wallpapers/products'
     || /^\/(login|api\/auth\/login|api\/search\/unlock|api\/premium-analysis|auth\/callback)$/.test(path.split('?')[0])) {
     assert.match(result.headers.get('cache-control') ?? '', /private, no-store/);
   }
@@ -109,7 +109,16 @@ for (const path of ['/api/auth/register', '/api/verify-slip', '/api/webhook/stri
 await check('/api/public/nicknames?group=ab');
 await check('/api/articles/views?slug=monday-girl-names-2569-no-sara');
 await check('/api/compare-names/reports?page=1', 401);
-for (const path of previewReadQueries) {
+await check('/api/public/wallpapers');
+const products = JSON.parse(await check('/api/wallpapers/products'));
+assert.equal(products.userId, null);
+if (base.protocol === 'https:') assert.ok(products.products.length > 0 && products.products.every(p => p.available));
+for (const path of previewCreditPosts) {
+  const invalidBody = ['/api/credits/debit', '/api/compare-names/compare', '/api/nicknames/unlock', '/api/pet-names/unlock'].includes(path);
+  await check(path, invalidBody ? 400 : 401, 'POST', { headers, body: '{}' });
+  await check(path, 405, 'PUT');
+}
+for (const path of [...previewReadQueries, ...previewCreditPosts]) {
   await check(path, 403, 'POST', { headers: { ...headers, origin: 'https://other.test' }, body: '{}' });
   await check(path, 405, 'POST', { headers: { ...headers, 'next-action': 'test' }, body: '{}' });
 }
@@ -117,6 +126,7 @@ const query = (path, data, expected = 200) => check(path, expected, 'POST', { he
 await query('/api/public/check-nirun', {}, 400);
 assert.equal(JSON.parse(await query('/api/public/check-nirun', { name: 'กฉิน' })).match, true);
 await query('/api/nicknames/query', { filters: { group: 'ab' } });
+if (base.protocol === 'https:') await query('/api/nicknames/query', { filters: { group: 'aplus' } });
 await query('/api/pet-names/query', {mode:'search', filters:{petType:'all', gender:'all', traits:[], language:'all',
   style:'all', syllables:'all', initial:'', excludedLetters:'', intents:[]}});
 const compare = '/api/compare-names/compare';
@@ -124,7 +134,7 @@ const names = ['กมล', 'กานต์', 'อรุณ', 'มาลี'];
 const free = JSON.parse(await query(compare, { names: names.slice(0, 2), day:'monday' }));
 assert.equal(free.cost, 0);
 assert.equal(free.rows.length, 2);
-await query(compare, { names, day:'monday' }, 403);
+await query(compare, { names, day:'monday' }, 401);
 const catalog = JSON.parse(await check('/api/public/premium-names'));
 assert.ok(catalog.success && catalog.total > 0 && catalog.total === catalog.data.length);
 console.log('Preview verified. Published names:', catalog.total);

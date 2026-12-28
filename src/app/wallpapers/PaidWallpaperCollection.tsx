@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowDownToLine, Check, Coins, LoaderCircle, Monitor, RotateCcw, Smartphone, X } from 'lucide-react';
 import { HORSE_WALLPAPERS, WALLPAPER_RETRY_MINUTES } from '@/data/horseWallpapers';
 import { FINANCE_WALLPAPERS } from '@/data/financeWallpapers';
+import { catalogTopupUrl, submitCatalogPurchase } from '@/lib/catalogPurchase';
 import { paidCollectionPath, paidWallpaperPath } from '@/data/paidWallpapers';
 import type { PaidWallpaperProduct, PaidWallpaperCollection as Collection } from '@/data/paidWallpaperTypes';
 import { parseWallpaperAttempt, wallpaperAttemptAfterFailure, wallpaperAttemptKey, type WallpaperDownloadAttempt } from '@/lib/paidWallpaper';
@@ -206,10 +207,10 @@ export default function PaidWallpaperCollection({ collection = 'horses', showGal
         saveAttempt(attempt);
         try {
             const { response, blob, failure } = await withWallpaperTimeout(async signal => {
-                const response = await fetch('/api/wallpapers/download', {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
-                    body: JSON.stringify({ productId: product.id, requestId: attempt.requestId, action: retry ? 'retry' : 'start' }),
-                });
+                const response = await submitCatalogPurchase(
+                    '/api/wallpapers/download', owner, retry ? 0 : product.cost,
+                    { productId: product.id, requestId: attempt.requestId, action: retry ? 'retry' : 'start' }, signal,
+                );
                 return response.ok
                     ? { response, blob: await response.blob(), failure: null }
                     : { response, blob: null, failure: await response.json() };
@@ -336,7 +337,7 @@ export default function PaidWallpaperCollection({ collection = 'horses', showGal
                                         <button type="button" className={styles.primary} disabled={busy || !hasBalance} onClick={() => { void download(false); }}>ยืนยันใช้ 15 เครดิต <Check size={17} /></button>
                                         <button type="button" className={styles.secondary} onClick={() => setConfirm(false)}>ยกเลิก</button>
                                     </div> : <button type="button" className={styles.primary} disabled={busy || !hasBalance} onClick={() => { setError(''); setMessage(''); setConfirm(true); }}>{busy ? <LoaderCircle size={18} className="animate-spin" /> : <ArrowDownToLine size={18} />}{busy ? 'กำลังเตรียมไฟล์' : 'ดาวน์โหลดใหม่ · 15 เครดิต'}</button>}
-                                    {!hasBalance ? <p className={styles.paymentNote}>เครดิตไม่พอสำหรับรายการใหม่ <Link href="/topup">เติมเครดิต</Link></p> : null}
+                                    {!hasBalance ? <p className={styles.paymentNote}>เครดิตไม่พอสำหรับรายการใหม่ <Link href={catalogTopupUrl}>เติมเครดิต</Link></p> : null}
                                     {pending ? <button type="button" className={styles.retry} disabled={busy} onClick={() => { void download(true); }}><RotateCcw size={16} />ลองรายการเดิมอีกครั้ง · ไม่หักเพิ่ม</button> : null}
                                     {pending ? <p className={styles.paymentNote}>สิทธิ์ลองซ้ำ 30 นาทีจากรายการเดิม การลองซ้ำไม่เริ่มรายการเสียเครดิตใหม่</p> : null}
                                 </>

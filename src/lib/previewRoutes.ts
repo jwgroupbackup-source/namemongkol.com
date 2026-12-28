@@ -11,7 +11,12 @@ export const previewAdminApis = [
     '/api/admin/preview-content', '/api/admin/article-images', '/api/admin/premium-names',
 ];
 export const previewReadQueries = [
-    '/api/nicknames/query', '/api/pet-names/query', '/api/compare-names/compare', '/api/public/check-nirun',
+    '/api/nicknames/query', '/api/pet-names/query', '/api/public/check-nirun',
+];
+export const previewCreditPosts = [
+    '/api/credits/debit', '/api/compare-names/compare', '/api/compare-names/reports',
+    '/api/nicknames/unlock', '/api/pet-names/unlock', '/api/wallpapers/download',
+    '/api/analyze-aura', '/api/analyze-palm', '/api/analyze-phone-ai',
 ];
 export function previewAdminRead(path: string) {
     return previewAdminPages.includes(path.replace(/\.rsc$/, '')) || previewAdminApis.includes(path);

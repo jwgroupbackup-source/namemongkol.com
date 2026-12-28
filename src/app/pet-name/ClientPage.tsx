@@ -21,6 +21,8 @@ import {
     Sparkles,
 } from 'lucide-react';
 import { trackEvent } from '@/lib/analytics';
+import { catalogTopupUrl, submitCatalogPurchase } from '@/lib/catalogPurchase';
+import { PET_NAME_UNLOCK_COST } from '@/lib/petNameAccess';
 import { DEFAULT_PET_NAME_FILTERS } from '@/lib/petNameScoring';
 import type { PetNameQueryInput } from '@/lib/petNameApi';
 import type {
@@ -232,6 +234,7 @@ export default function ClientPage({ nameCount }: { nameCount: number }) {
     const [legacyFavoriteSlugs, setLegacyFavoriteSlugs] = useState<string[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [isUnlocking, setIsUnlocking] = useState(false);
+    const unlocking = useRef(false);
     const [showConfirmation, setShowConfirmation] = useState(false);
     const [notice, setNotice] = useState('');
     const [error, setError] = useState('');
@@ -373,11 +376,19 @@ export default function ClientPage({ nameCount }: { nameCount: number }) {
     };
 
     const confirmUnlock = async () => {
-        if (!queryResult || !lastInput || isUnlocking) return;
+        if (!showConfirmation || !queryResult?.canUnlock || !lastInput || unlocking.current) return;
+        if (!queryResult.viewer.userId || queryResult.cost !== PET_NAME_UNLOCK_COST) {
+            setError('กรุณาค้นหาชื่ออีกครั้งเพื่อตรวจสอบบัญชีและราคา');
+            return;
+        }
+        unlocking.current = true;
         setIsUnlocking(true);
         setError('');
         try {
-            const response = await fetch('/api/pet-names/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...lastInput, fingerprint: queryResult.fingerprint }) });
+            const response = await submitCatalogPurchase(
+                '/api/pet-names/unlock', queryResult.viewer.userId, queryResult.cost,
+                { ...lastInput, fingerprint: queryResult.fingerprint }, AbortSignal.timeout(20_000),
+            );
             const payload = await response.json() as PetNameQueryResponse & { error?: string; status?: string; remainingCredits?: number; unlockStatus?: string };
             if (response.status === 401) {
                 window.sessionStorage.setItem(PENDING_UNLOCK_KEY, JSON.stringify({ input: lastInput } satisfies PendingUnlock));
@@ -397,6 +408,7 @@ export default function ClientPage({ nameCount }: { nameCount: number }) {
         } catch (unlockError) {
             setError(unlockError instanceof Error ? unlockError.message : 'ไม่สามารถปลดล็อกได้ กรุณาลองอีกครั้ง');
         } finally {
+            unlocking.current = false;
             setIsUnlocking(false);
         }
     };
@@ -415,7 +427,7 @@ export default function ClientPage({ nameCount }: { nameCount: number }) {
             <div className="p-5 sm:p-6">
                 <div className="flex items-start gap-3"><span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-amber-300/40 bg-amber-300/10 text-[#f1c75b]"><LockKeyhole className="h-5 w-5" /></span><div><h3 className="font-extrabold text-slate-50">{queryResult.mode === 'search' ? `ปลดล็อกอีก ${queryResult.lockedCount} ชื่อ พร้อมคะแนนละเอียดครบชุด` : 'ดูความหมายและคะแนนละเอียดครบ 5 ด้าน'}</h3><p className="mt-1 text-sm leading-6 text-slate-300">ใช้ 15 เครดิตครั้งเดียว สิทธิ์เดิมเปิดดูซ้ำได้โดยไม่หักเครดิต</p></div></div>
                 {showConfirmation ? <div className="mt-5 rounded-lg border border-amber-300/40 bg-slate-800 p-4"><div className="flex items-center justify-between gap-3 text-sm"><span className="text-slate-300">เครดิตคงเหลือ</span><strong className="font-mono text-[#f1c75b]">{queryResult.viewer.credits ?? 'กำลังตรวจสอบ'} เครดิต</strong></div><p className="mt-3 text-xs leading-5 text-slate-400">ยืนยันแล้วระบบจะหัก 15 เครดิต หากชุดนี้เคยปลดล็อก ระบบจะเปิดให้ทันทีโดยไม่หักซ้ำ</p><div className="mt-4 grid grid-cols-2 gap-2"><button type="button" onClick={() => setShowConfirmation(false)} className="min-h-11 rounded-lg border border-slate-600 px-4 text-sm font-bold text-slate-200">ยกเลิก</button><button type="button" disabled={isUnlocking} onClick={confirmUnlock} className="min-h-11 rounded-lg bg-[#e8c87e] px-4 text-sm font-extrabold text-[#172033] disabled:opacity-60">{isUnlocking ? 'กำลังปลดล็อก...' : 'ยืนยัน 15 เครดิต'}</button></div></div> : <button type="button" onClick={beginUnlock} className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#e8c87e] px-5 text-sm font-extrabold text-[#172033] hover:bg-[#f0d997]"><LockKeyhole className="h-4 w-4" />{queryResult.viewer.authenticated ? 'ปลดล็อกด้วย 15 เครดิต' : 'เข้าสู่ระบบเพื่อปลดล็อก'}<ArrowRight className="h-4 w-4" /></button>}
-                {error ? <div role="alert" className="mt-4 rounded-lg border border-rose-400/40 bg-rose-400/10 px-4 py-3 text-sm text-rose-100">{error}{error.includes('เครดิตไม่เพียงพอ') ? <Link prefetch={false} href="/topup" className="ml-2 font-bold text-[#f1c75b] underline">เติมเครดิต</Link> : null}</div> : null}
+                {error ? <div role="alert" className="mt-4 rounded-lg border border-rose-400/40 bg-rose-400/10 px-4 py-3 text-sm text-rose-100">{error}{error.includes('เครดิตไม่เพียงพอ') ? <Link prefetch={false} href={catalogTopupUrl} className="ml-2 font-bold text-[#f1c75b] underline">เติมเครดิต</Link> : null}</div> : null}
             </div>
         </div>
     ) : null;

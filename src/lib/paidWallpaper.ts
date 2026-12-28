@@ -36,6 +36,9 @@ export function wallpaperAttemptAfterFailure(
     now = Date.now(),
 ): WallpaperDownloadAttempt | null {
     // An uncertain response may have committed. Preserve its key so retry cannot charge again.
+    if (status === 409 && code === 'PURCHASE_IN_PROGRESS') {
+        return previous && parseWallpaperAttempt(JSON.stringify(previous), current.userId, current.productId, now);
+    }
     const definitelyFailed = [400, 401, 402, 403, 404, 409].includes(status)
         || (status === 503 && ['WALLPAPER_NOT_READY', 'asset_changed'].includes(code ?? ''));
     if (!definitelyFailed) return current;

@@ -9,7 +9,8 @@ import { pairDefinitions as detailedPairDefinitions } from '@/data/pairDefinitio
 import { getCharValue } from '@/data/numerologyLookup';
 import { AUSPICIOUS_SUMS } from '@/utils/gradeResult';
 import { supabase } from '@/utils/supabase';
-import { getEffectiveCredits } from '@/utils/credits';
+import { confirmedDebit, topupLabel, openTopup } from '@/services/confirmedDebit';
+import { getEffectiveUserCredits } from '@/services/premiumSearchService';
 
 // ── Algorithm Engine ──
 const NAME_GENERATOR_UNLOCK_COST = 50;
@@ -310,27 +311,29 @@ export default function ClientPage() {
     };
 
     const unlockResults = async () => {
-        const Swal = (await import('sweetalert2')).default;
-        const { data: { user } } = await supabase.auth.getUser();
-
-        if (!user) {
-            router.push('/login?redirect=/name-generator');
-            return;
-        }
-
+        if (isUnlocking || isResultsUnlocked || hiddenCount <= 0 || isGenerating) return;
         setIsUnlocking(true);
-
         try {
-            const latestCredits = await getEffectiveCredits(user.id);
-            setUserCredits(latestCredits.total);
+            const Swal = (await import('sweetalert2')).default;
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user || user.is_anonymous) {
+                router.push('/login?redirect=/name-generator');
+                return;
+            }
+            const latestCredits = await getEffectiveUserCredits(user.id);
+            setUserCredits(latestCredits);
+            if (latestCredits === null) {
+                await Swal.fire('ตรวจสอบเครดิตไม่สำเร็จ', 'ยังไม่ได้หักเครดิต กรุณาลองอีกครั้ง', 'error');
+                return;
+            }
 
-            if (latestCredits.total < NAME_GENERATOR_UNLOCK_COST) {
+            if (latestCredits < NAME_GENERATOR_UNLOCK_COST) {
                 const result = await Swal.fire({
                     title: 'เครดิตไม่เพียงพอ',
-                    text: `การปลดล็อกชื่อทั้งหมดต้องใช้ ${NAME_GENERATOR_UNLOCK_COST} เครดิต (คุณมี ${latestCredits.total} เครดิต)`,
+                    text: `การปลดล็อกชื่อทั้งหมดต้องใช้ ${NAME_GENERATOR_UNLOCK_COST} เครดิต (คุณมี ${latestCredits} เครดิต)`,
                     icon: 'warning',
                     showCancelButton: true,
-                    confirmButtonText: 'เติมเครดิต',
+                    confirmButtonText: topupLabel,
                     cancelButtonText: 'ยกเลิก',
                     confirmButtonColor: '#10b981',
                     cancelButtonColor: '#94a3b8',
@@ -339,7 +342,7 @@ export default function ClientPage() {
                     customClass: { popup: 'rounded-2xl border border-[#ddddf0]' },
                 });
 
-                if (result.isConfirmed) router.push('/topup');
+                if (result.isConfirmed) openTopup(router);
                 return;
             }
 
@@ -359,7 +362,7 @@ export default function ClientPage() {
 
             if (!confirm.isConfirmed) return;
 
-            const { error } = await supabase.rpc('deduct_credits', { amount: NAME_GENERATOR_UNLOCK_COST });
+            const { error } = await confirmedDebit('name-generator', user.id, NAME_GENERATOR_UNLOCK_COST, latestCredits);
             if (error) {
                 const message = error.message || 'ไม่สามารถหักเครดิตได้ กรุณาลองใหม่';
                 const looksLikeInsufficient = /insufficient|not\s*enough|เครดิตไม่พอ|ไม่เพียงพอ/i.test(message);
@@ -368,7 +371,7 @@ export default function ClientPage() {
                     text: looksLikeInsufficient ? 'เครดิตไม่พอสำหรับการปลดล็อก กดเพื่อเติมเครดิต' : message,
                     icon: looksLikeInsufficient ? 'warning' : 'error',
                     showCancelButton: looksLikeInsufficient,
-                    confirmButtonText: looksLikeInsufficient ? 'เติมเครดิต' : 'ตกลง',
+                    confirmButtonText: looksLikeInsufficient ? topupLabel : 'ตกลง',
                     cancelButtonText: looksLikeInsufficient ? 'ยกเลิก' : undefined,
                     confirmButtonColor: '#10b981',
                     cancelButtonColor: '#94a3b8',
@@ -377,11 +380,11 @@ export default function ClientPage() {
                     customClass: { popup: 'rounded-2xl border border-[#ddddf0]' },
                 });
 
-                if (looksLikeInsufficient && result.isConfirmed) router.push('/topup');
+                if (looksLikeInsufficient && result.isConfirmed) openTopup(router);
                 return;
             }
 
-            setUserCredits(latestCredits.total - NAME_GENERATOR_UNLOCK_COST);
+            setUserCredits(latestCredits - NAME_GENERATOR_UNLOCK_COST);
             setIsResultsUnlocked(true);
             window.dispatchEvent(new Event('force_credits_update'));
 
@@ -505,7 +508,7 @@ export default function ClientPage() {
                         </div>
                         <button
                             onClick={generateNames}
-                            disabled={!startChar || isGenerating}
+                            disabled={!startChar || isGenerating || isUnlocking}
                             className="flex h-14 w-full items-center justify-center gap-2 rounded-xl bg-[#c9933a] px-8 text-base font-extrabold text-[#fefeff] shadow-[0_10px_24px_rgba(201,147,58,0.22)] transition-colors hover:bg-[#a67828] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#e8c87e]/40 disabled:cursor-not-allowed disabled:opacity-60 lg:w-auto"
                         >
                             {isGenerating ? <RefreshCw className="h-5 w-5 animate-spin" /> : <Play className="h-5 w-5" />}

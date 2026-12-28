@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { MobileSecondaryNav } from './MobileSecondaryNav';
 import { MobileHeader } from './MobileHeader';
 import { BottomNav } from './BottomNav';
+import { watchCreditIdentity } from './creditIdentity';
 import type { User } from '@supabase/supabase-js';
 
 const Sidebar = dynamic(() => import('./Sidebar').then((mod) => mod.Sidebar), {
@@ -19,6 +20,7 @@ export const LayoutWrapper = ({ children }: { children: React.ReactNode }) => {
     const [isSidebarOpen, setIsSidebarOpen] = useState(false);
     const [isDesktop, setIsDesktop] = useState(false);
     const [user, setUser] = useState<User | null>(null);
+    const [creditScope, setCreditScope] = useState(0);
     const pathname = usePathname();
     const isAdminPage = pathname.startsWith('/admin');
 
@@ -35,20 +37,27 @@ export const LayoutWrapper = ({ children }: { children: React.ReactNode }) => {
         let cancelled = false;
         let timeoutId: number | null = null;
         let unsubscribe: (() => void) | null = null;
+        const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+        const observeMember = watchCreditIdentity(() => setCreditScope(version => version + 1));
 
         timeoutId = window.setTimeout(() => {
             void import('@/utils/supabase').then(async ({ supabase }) => {
                 if (cancelled) return;
 
-                const { data: { user: currentUser } } = await supabase.auth.getUser();
-                if (!cancelled) setUser(currentUser);
+                if (!preview) {
+                    const { data: { user: currentUser } } = await supabase.auth.getUser();
+                    if (cancelled) return;
+                    setUser(currentUser);
+                }
 
                 const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+                    if (cancelled) return;
+                    if (preview) observeMember(session?.user ?? null);
                     setUser(session?.user ?? null);
                 });
                 unsubscribe = () => subscription.unsubscribe();
             });
-        }, 1800);
+        }, preview ? 0 : 1800);
 
         return () => {
             cancelled = true;
@@ -72,7 +81,7 @@ export const LayoutWrapper = ({ children }: { children: React.ReactNode }) => {
                 <MobileHeader onMenuClick={() => setIsSidebarOpen(!isSidebarOpen)} user={user} />
                 {isDesktop ? <TopNav /> : null}
                 <MobileSecondaryNav />
-                <div className="site-theme-content min-h-screen">{children}</div>
+                <div key={creditScope} className="site-theme-content min-h-screen">{children}</div>
             </div>
             <BottomNav />
         </div>

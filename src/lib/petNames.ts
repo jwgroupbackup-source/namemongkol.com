@@ -3,6 +3,7 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { createClient } from '@supabase/supabase-js';
 import { PET_NAME_SEEDS } from '@/data/petNamesSeed';
+import { creditServiceKey } from '@/lib/creditServiceKey';
 import type { PetNameLanguage, PetNameRecord } from '@/types/petName';
 
 export type PetNameRow = {
@@ -76,7 +77,7 @@ export function toPetNameRow(record: PetNameRecord) {
 export const getPublicPetNames = unstable_cache(
     async (): Promise<PetNameRecord[]> => {
         const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-        const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        const key = await creditServiceKey();
         if (!url || !key) return PET_NAME_SEEDS;
 
         const supabase = createClient(url, key, { auth: { persistSession: false } });

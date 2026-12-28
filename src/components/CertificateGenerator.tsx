@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useRef, useState } from 'react';
 import Image from 'next/image';
 import { Download, Award, Sparkles, Loader2, Share2, X } from 'lucide-react';
 
 import { analyzePairs } from '@/utils/analyzePairs';
 import { supabase } from '@/utils/supabase';
 import { useRouter } from 'next/navigation';
-import { User } from '@supabase/supabase-js';
+import { confirmedDebit, topupLabel, openTopup } from '@/services/confirmedDebit';
+import { getEffectiveUserCredits } from '@/services/premiumSearchService';
 
 interface CertificateGeneratorProps {
     name: string;
@@ -51,60 +52,10 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
     const certificateRef = useRef<HTMLDivElement>(null);
     const [isGenerating, setIsGenerating] = useState(false);
     const [showCertificate, setShowCertificate] = useState(false);
-    const [user, setUser] = useState<User | null>(null);
-    const [, setCredits] = useState<number | null>(null);
 
     const currentDate = new Date().toLocaleDateString('th-TH', { year: 'numeric', month: 'long', day: 'numeric' });
     const gs = gradeColors[grade] || gradeColors['B'];
     const thaiDay = dayNames[day] || day;
-
-    useEffect(() => {
-        const getUser = async () => {
-            const { data: { user } } = await supabase.auth.getUser();
-            setUser(user);
-            if (user) {
-                const { data } = await supabase
-                    .from('user_profiles')
-                    .select('credits, welcome_credits, welcome_credits_granted_at')
-                    .eq('id', user.id)
-                    .maybeSingle();
-                if (data) {
-                    let total = data.credits ?? 0;
-                    if (data.welcome_credits && data.welcome_credits > 0 && data.welcome_credits_granted_at) {
-                        const grantedAt = new Date(data.welcome_credits_granted_at).getTime();
-                        if (Date.now() < grantedAt + 30 * 24 * 60 * 60 * 1000) {
-                            total += data.welcome_credits;
-                        }
-                    }
-                    setCredits(total);
-                } else {
-                    setCredits(0);
-                }
-            }
-        };
-        getUser();
-
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-            setUser(session?.user ?? null);
-            if (session?.user) {
-                supabase.from('user_profiles').select('credits, welcome_credits, welcome_credits_granted_at').eq('id', session.user.id).maybeSingle()
-                    .then(({ data }) => {
-                        let total = data?.credits ?? 0;
-                        if (data?.welcome_credits && data.welcome_credits > 0 && data?.welcome_credits_granted_at) {
-                            const grantedAt = new Date(data.welcome_credits_granted_at).getTime();
-                            if (Date.now() < grantedAt + 30 * 24 * 60 * 60 * 1000) {
-                                total += data.welcome_credits;
-                            }
-                        }
-                        setCredits(total);
-                    });
-            } else {
-                setCredits(null);
-            }
-        });
-
-        return () => { subscription.unsubscribe(); };
-    }, []);
 
     const fixColorFunctions = (clone: Document) => {
         clone.querySelectorAll('*').forEach((el) => {
@@ -126,44 +77,45 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
         } as Parameters<typeof html2canvas>[1]);
     };
 
-    const doDownloadPDF = async () => {
-        if (!certificateRef.current) return;
-        setIsGenerating(true);
-        try {
-            const canvas = await captureCanvas();
-            const imgData = canvas.toDataURL('image/png');
-            const { jsPDF } = await import('jspdf');
-            const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a5' });
-            const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
-            const ip = pdf.getImageProperties(imgData);
-            const r = ip.width / ip.height, pr = pw / ph;
-            const [w, h] = r > pr ? [pw, pw / r] : [ph * r, ph];
-            pdf.setFillColor(15, 23, 42);
-            pdf.rect(0, 0, pw, ph, 'F');
-            pdf.addImage(imgData, 'PNG', (pw - w) / 2, (ph - h) / 2, w, h);
-            pdf.save(`ใบรับรองมงคล-${name}${surname}.pdf`);
-        } catch (e) { console.error('PDF error:', e); }
-        finally { setIsGenerating(false); }
+    const preparePDF = async () => {
+        const canvas = await captureCanvas();
+        const imgData = canvas.toDataURL('image/png');
+        const { jsPDF } = await import('jspdf');
+        const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a5' });
+        const pw = pdf.internal.pageSize.getWidth(), ph = pdf.internal.pageSize.getHeight();
+        const ip = pdf.getImageProperties(imgData);
+        const r = ip.width / ip.height, pr = pw / ph;
+        const [w, h] = r > pr ? [pw, pw / r] : [ph * r, ph];
+        pdf.setFillColor(15, 23, 42);
+        pdf.rect(0, 0, pw, ph, 'F');
+        pdf.addImage(imgData, 'PNG', (pw - w) / 2, (ph - h) / 2, w, h);
+        return () => pdf.save(`ใบรับรองมงคล-${name}${surname}.pdf`);
     };
 
-    const doDownloadImage = async () => {
-        if (!certificateRef.current) return;
-        setIsGenerating(true);
-        try {
-            const canvas = await captureCanvas();
-            const a = document.createElement('a');
-            a.download = `ใบรับรองมงคล-${name}${surname}.png`;
-            a.href = canvas.toDataURL('image/png');
-            a.click();
-        } catch (e) { console.error('Image error:', e); }
-        finally { setIsGenerating(false); }
+    const prepareImage = async () => {
+        const canvas = await captureCanvas();
+        const a = document.createElement('a');
+        a.download = `ใบรับรองมงคล-${name}${surname}.png`;
+        a.href = canvas.toDataURL('image/png');
+        if (a.href === 'data:,') throw new Error('Invalid certificate');
+        return () => a.click();
     };
 
-    const handleDownloadWithCredit = async (downloadFn: () => Promise<void>, type: string) => {
-        // -expect-error Temporary type mismatch with external/runtime data.
-            const Swal = (await import('sweetalert2')).default;
+    const handleDownloadWithCredit = async (prepare: () => Promise<() => void>, type: string) => {
+        if (isGenerating || !certificateRef.current) return;
+        setIsGenerating(true);
+        try {
+            await confirmDownload(prepare, type);
+        } finally {
+            setIsGenerating(false);
+        }
+    };
 
-        if (!user) {
+    const confirmDownload = async (prepare: () => Promise<() => void>, type: string) => {
+        const Swal = (await import('sweetalert2')).default;
+        const { data: { user } } = await supabase.auth.getUser();
+
+        if (!user || user.is_anonymous) {
             const result = await Swal.fire({
                 title: 'กรุณาเข้าสู่ระบบ',
                 text: 'ต้องเข้าสู่ระบบก่อนดาวน์โหลดใบรับรอง',
@@ -181,20 +133,11 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
             return;
         }
 
-        // Fetch latest credits
-        const { data } = await supabase
-            .from('user_profiles')
-            .select('credits, welcome_credits, welcome_credits_granted_at')
-            .eq('id', user.id)
-            .maybeSingle();
-        let latestCredits = data?.credits ?? 0;
-        if (data?.welcome_credits && data.welcome_credits > 0 && data?.welcome_credits_granted_at) {
-            const grantedAt = new Date(data.welcome_credits_granted_at).getTime();
-            if (Date.now() < grantedAt + 30 * 24 * 60 * 60 * 1000) {
-                latestCredits += data.welcome_credits;
-            }
+        const latestCredits = await getEffectiveUserCredits(user.id);
+        if (latestCredits === null) {
+            await Swal.fire('ตรวจสอบเครดิตไม่สำเร็จ', 'ยังไม่ได้หักเครดิต กรุณาลองอีกครั้ง', 'error');
+            return;
         }
-        setCredits(latestCredits);
 
         if (latestCredits < DOWNLOAD_CREDIT_COST) {
             const result = await Swal.fire({
@@ -202,7 +145,7 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
                 html: `การดาวน์โหลด${type}ต้องใช้ <b>${DOWNLOAD_CREDIT_COST} เครดิต</b><br/>ท่านมี <b>${latestCredits} เครดิต</b>`,
                 icon: 'warning',
                 showCancelButton: true,
-                confirmButtonText: 'เติมเครดิต',
+                confirmButtonText: topupLabel,
                 cancelButtonText: 'ยกเลิก',
                 background: '#1e293b',
                 color: '#fff',
@@ -210,7 +153,7 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
                 cancelButtonColor: '#64748b',
                 customClass: { popup: 'rounded-2xl', confirmButton: 'rounded-xl', cancelButton: 'rounded-xl' }
             });
-            if (result.isConfirmed) router.push('/topup');
+            if (result.isConfirmed) openTopup(router);
             return;
         }
 
@@ -230,8 +173,17 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
 
         if (!confirm.isConfirmed) return;
 
-        // Deduct credits
-        const { error } = await supabase.rpc('deduct_credits', { amount: DOWNLOAD_CREDIT_COST });
+        let deliver: () => void;
+        try {
+            // Rendering can fail on mobile or while loading fonts. Do it before charging.
+            await document.fonts?.ready;
+            deliver = await prepare();
+        } catch {
+            await Swal.fire('สร้างใบรับรองไม่สำเร็จ', 'ยังไม่ได้หักเครดิต กรุณาลองอีกครั้ง', 'error');
+            return;
+        }
+        if (!certificateRef.current) return;
+        const { error } = await confirmedDebit('certificate', user.id, DOWNLOAD_CREDIT_COST, latestCredits);
         if (error) {
             console.error('deduct_credits error:', error);
             const message = error.message || 'เกิดข้อผิดพลาดในการตัดเครดิต';
@@ -241,7 +193,7 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
                 text: looksLikeInsufficient ? 'เครดิตไม่พอสำหรับดาวน์โหลด กดเพื่อเติมเครดิต' : message,
                 icon: looksLikeInsufficient ? 'warning' : 'error',
                 showCancelButton: looksLikeInsufficient,
-                confirmButtonText: looksLikeInsufficient ? 'เติมเครดิต' : 'ตกลง',
+                confirmButtonText: looksLikeInsufficient ? topupLabel : 'ตกลง',
                 cancelButtonText: looksLikeInsufficient ? 'ยกเลิก' : undefined,
                 background: '#1e293b',
                 color: '#fff',
@@ -249,16 +201,21 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
                 cancelButtonColor: '#64748b',
                 customClass: { popup: 'rounded-2xl', confirmButton: 'rounded-xl', cancelButton: 'rounded-xl' }
             });
-            if (looksLikeInsufficient && result.isConfirmed) router.push('/topup');
+            if (looksLikeInsufficient && result.isConfirmed) openTopup(router);
             return;
         }
 
-        // Update local credits and dispatch global event
-        setCredits(latestCredits - DOWNLOAD_CREDIT_COST);
         window.dispatchEvent(new Event('force_credits_update'));
-
-        // Proceed with download
-        await downloadFn();
+        try {
+            deliver();
+        } catch {
+            const retry = await Swal.fire({
+                icon: 'warning', title: 'บันทึกไฟล์ไม่สำเร็จ', text: 'หักเครดิตแล้ว บันทึกไฟล์เดิมอีกครั้งได้โดยไม่เสียเครดิตเพิ่ม',
+                confirmButtonText: 'บันทึกอีกครั้ง', showCancelButton: true, cancelButtonText: 'ปิด',
+            });
+            if (retry.isConfirmed) deliver();
+            return;
+        }
 
         // Show success
         await Swal.fire({
@@ -273,8 +230,8 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
         });
     };
 
-    const handleDownloadPDF = () => handleDownloadWithCredit(doDownloadPDF, 'PDF');
-    const handleDownloadImage = () => handleDownloadWithCredit(doDownloadImage, 'รูปภาพ');
+    const handleDownloadPDF = () => handleDownloadWithCredit(preparePDF, 'PDF');
+    const handleDownloadImage = () => handleDownloadWithCredit(prepareImage, 'รูปภาพ');
 
     // --- Trigger Buttons ---
     if (!showCertificate) {
@@ -475,7 +432,7 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
                         background: 'rgba(0,0,0,0.25)', borderRadius: '8px',
                         fontWeight: 600,
                     }}>
-                        {DOWNLOAD_CREDIT_COST}฿
+                        {DOWNLOAD_CREDIT_COST} เครดิต
                     </span>
                 </button>
                 <button onClick={handleDownloadImage} disabled={isGenerating}
@@ -495,10 +452,10 @@ export const CertificateGenerator: React.FC<CertificateGeneratorProps> = ({
                         background: 'rgba(255,255,255,0.08)', borderRadius: '8px',
                         fontWeight: 600, color: '#94a3b8',
                     }}>
-                        {DOWNLOAD_CREDIT_COST}฿
+                        {DOWNLOAD_CREDIT_COST} เครดิต
                     </span>
                 </button>
-                <button onClick={() => setShowCertificate(false)}
+                <button disabled={isGenerating} onClick={() => setShowCertificate(false)}
                     style={{
                         height: '36px', padding: '0 14px',
                         background: '#334155',

@@ -10,6 +10,8 @@ import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
 // import { toPng } from 'html-to-image';
 // import jsPDF from 'jspdf';
 import { supabase } from '@/utils/supabase';
+import { confirmedDebit, topupLabel, openTopup } from '@/services/confirmedDebit';
+import { getEffectiveUserCredits } from '@/services/premiumSearchService';
 import { trackEvent } from '@/lib/analytics';
 import { SoftYellowGlowBackground } from '@/components/ui/background-components';
 
@@ -43,23 +45,7 @@ export default function NameAnalysisPage() {
     useEffect(() => {
         const fetchCredits = async () => {
             const { data: { user } } = await supabase.auth.getUser();
-            if (user) {
-                const { data } = await supabase
-                    .from('user_profiles')
-                    .select('credits, welcome_credits, welcome_credits_granted_at')
-                    .eq('id', user.id)
-                    .maybeSingle();
-                if (data) {
-                    let total = data.credits ?? 0;
-                    if (data.welcome_credits && data.welcome_credits > 0 && data.welcome_credits_granted_at) {
-                        const grantedAt = new Date(data.welcome_credits_granted_at).getTime();
-                        if (Date.now() < grantedAt + 30 * 24 * 60 * 60 * 1000) {
-                            total += data.welcome_credits;
-                        }
-                    }
-                    setUserCredits(total);
-                }
-            }
+            if (user && !user.is_anonymous) setUserCredits(await getEffectiveUserCredits(user.id));
         };
         fetchCredits();
     }, []);
@@ -101,7 +87,16 @@ export default function NameAnalysisPage() {
     };
 
     const handleAnalyzeClick = async () => {
-        // -expect-error Temporary type mismatch with external/runtime data.
+        if (isAnalyzing) return;
+        setIsAnalyzing(true);
+        try {
+            await analyzeConfirmedNames();
+        } finally {
+            setIsAnalyzing(false);
+        }
+    };
+
+    const analyzeConfirmedNames = async () => {
             const Swal = (await import('sweetalert2')).default;
         const count = countNames(inputText);
         const cost = calculateCost(count);
@@ -136,7 +131,7 @@ export default function NameAnalysisPage() {
 
         // Check Login
         const { data: { user } } = await supabase.auth.getUser();
-        if (!user) {
+        if (!user || user.is_anonymous) {
             trackBulkEvent('nameAnalysis.auth.login_required_modal_shown', { count, cost });
             const result = await Swal.fire({
                 title: 'กรุณาเข้าสู่ระบบ',
@@ -158,10 +153,20 @@ export default function NameAnalysisPage() {
             return;
         }
 
-        // Confirmation & Payment
+        // Prepare results locally before charging. Only reveal them after the debit succeeds.
+        const mapped = inputText.split('\n').map(n => n.trim()).filter(Boolean).map((name, index) => ({
+            id: index + 1,
+            name,
+            ...analyzeName(name)!,
+        }));
         if (cost > 0) {
-            // Check Balance
-            if (userCredits !== null && userCredits < cost) {
+            const userCredits = await getEffectiveUserCredits(user.id);
+            setUserCredits(userCredits);
+            if (userCredits === null) {
+                await Swal.fire('ตรวจสอบเครดิตไม่สำเร็จ', 'ยังไม่ได้หักเครดิต กรุณาลองอีกครั้ง', 'error');
+                return;
+            }
+            if (userCredits < cost) {
                 trackBulkEvent('nameAnalysis.credit.insufficient_modal_shown', {
                     count,
                     cost,
@@ -173,7 +178,7 @@ export default function NameAnalysisPage() {
                     text: `การวิเคราะห์นี้ต้องใช้ ${cost} เครดิต (ท่านมี ${userCredits})`,
                     icon: 'warning',
                     showCancelButton: true,
-                    confirmButtonText: 'เติมเครดิต',
+                    confirmButtonText: topupLabel,
                     cancelButtonText: 'ยกเลิก',
                     confirmButtonColor: '#10b981',
                     background: '#1e293b',
@@ -185,7 +190,7 @@ export default function NameAnalysisPage() {
                         cost,
                         userCredits,
                     });
-                    router.push('/topup');
+                    openTopup(router);
                 } else {
                     trackBulkEvent('nameAnalysis.credit.insufficient_cancel', {
                         count,
@@ -217,9 +222,7 @@ export default function NameAnalysisPage() {
 
             trackBulkEvent('nameAnalysis.credit.confirm_accept', { count, cost });
 
-            // Process Deduction
-            setIsAnalyzing(true);
-            const { error } = await supabase.rpc('deduct_credits', { amount: cost });
+            const { error } = await confirmedDebit('name-analysis', user.id, cost, userCredits, { count });
             if (error) {
                 console.error(error);
                 trackBulkEvent('nameAnalysis.credit.deduct_failed', {
@@ -227,38 +230,16 @@ export default function NameAnalysisPage() {
                     cost,
                     error: error.message,
                 });
-                Swal.fire('ข้อผิดพลาด', 'ไม่สามารถตัดเครดิตได้ กรุณาลองใหม่', 'error');
-                setIsAnalyzing(false);
+                await Swal.fire('ข้อผิดพลาด', error.message, 'error');
                 return;
             }
             // Update local credits
-            setUserCredits(prev => (prev !== null ? prev - cost : null));
+            setUserCredits(userCredits - cost);
             window.dispatchEvent(new Event('force_credits_update'));
             trackBulkEvent('nameAnalysis.credit.deduct_success', { count, cost });
         }
 
-        // Perform Analysis
-        setIsAnalyzing(true);
-
-        // Slight delay to show loading state (UX)
-        await new Promise(resolve => setTimeout(resolve, 800));
-
-        const names = inputText.split('\n')
-            .map(n => n.trim())
-            .filter(n => n.length > 0)
-            .slice(0, 1000);
-
-        const mapped = names.map((name, index) => {
-            const analysis = analyzeName(name);
-            return {
-                id: index + 1,
-                name,
-                ...analysis!
-            };
-        });
-
         setResults(mapped);
-        setIsAnalyzing(false);
         trackBulkEvent('nameAnalysis.results.rendered', {
             count,
             cost,

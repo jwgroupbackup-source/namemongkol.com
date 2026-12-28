@@ -7,6 +7,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { Download, Sparkles, Lock, Palette, ImageIcon, Crown, Sun, Star, Share2, Check } from 'lucide-react';
 // Replaced framer-motion with CSS transitions for better PageSpeed (saves ~35KB gzipped)
 import { supabase } from '@/utils/supabase';
+import { confirmedDebit, topupLabel, openTopup } from '@/services/confirmedDebit';
 import { trackEvent } from '@/lib/analytics';
 import { authPagePath } from '@/lib/authRedirect';
 import { consumeWallpaperIntent, intentMetadata, readWallpaperIntent, saveWallpaperIntent, wallpaperReturnPath, wallpaperTrafficSource, WALLPAPER_RESUME_PARAM, type WallpaperDownloadIntent } from '@/lib/wallpaperDownloadIntent';
@@ -123,10 +124,16 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
     useEffect(() => {
         const fetchWallpapers = async () => {
             try {
-                const { data, error } = await withWallpaperTimeout(signal => supabase
-                    .from('wallpapers')
-                    .select('*')
-                    .order('id', { ascending: true }).abortSignal(signal), 10_000);
+                const { data, error } = await withWallpaperTimeout(async signal => {
+                    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+                        const response = await fetch('/api/public/wallpapers', { signal });
+                        if (!response.ok) throw new Error('โหลดรายการวอลเปเปอร์ไม่สำเร็จ');
+                        const catalog: { data: Wallpaper[] } = await response.json();
+                        return { data: catalog.data, error: null };
+                    }
+                    return supabase.from('wallpapers').select('*')
+                        .order('id', { ascending: true }).abortSignal(signal);
+                }, 10_000);
 
                 if (error) {
                     console.error('Error fetching wallpapers:', error);
@@ -338,6 +345,7 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
             }
             setAuthStatus('member');
             if (resumed) trackIdle('wallpapers.download.resume', { metadata });
+            let confirmedBalance: number | null = null;
             const confirmPremium = async () => {
                 const Swal = (await preloadSwal()).default;
                 const cost = getWallpaperCost(wallpaper);
@@ -345,14 +353,15 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
                 if (balance === null) throw new Error('ตรวจสอบเครดิตไม่สำเร็จ กรุณาลองใหม่');
                 if (balance < cost) {
                     const result = await Swal.fire({ title: 'เครดิตไม่เพียงพอ', text: `ภาพนี้ใช้ ${cost} เครดิต (คุณมี ${balance})`,
-                        icon: 'info', showCancelButton: true, confirmButtonText: 'เติมเครดิต', cancelButtonText: 'กลับไปเลือกภาพ',
+                        icon: 'info', showCancelButton: true, confirmButtonText: topupLabel, cancelButtonText: 'กลับไปเลือกภาพ',
                         confirmButtonColor: '#c9933a', background: '#0f172a', color: '#f8fafc' });
-                    if (result.isConfirmed) router.push('/topup');
+                    if (result.isConfirmed) openTopup(router);
                     return false;
                 }
                 const result = await Swal.fire({ title: 'ยืนยันการดาวน์โหลด', text: `ใช้ ${cost} เครดิตเพื่อดาวน์โหลดภาพนี้?`,
                     icon: 'question', showCancelButton: true, confirmButtonText: `ยืนยัน (${cost} เครดิต)`, cancelButtonText: 'ยกเลิก',
                     confirmButtonColor: '#c9933a', background: '#0f172a', color: '#f8fafc' });
+                if (result.isConfirmed) confirmedBalance = balance;
                 return result.isConfirmed;
             };
             await runWallpaperDownload({
@@ -365,16 +374,9 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
                 },
                 debit: async () => {
                     setDownloadStep('กำลังยืนยันเครดิต...');
-                    const current = await withWallpaperTimeout(() => supabase.auth.getSession(), 10_000);
-                    if (current.error || current.data.session?.user.id !== session.user.id) {
-                        throw new Error('บัญชีมีการเปลี่ยนแปลง กรุณาเข้าสู่ระบบและยืนยันรายการใหม่');
-                    }
-                    try {
-                        const { error } = await withWallpaperTimeout(signal => supabase.rpc('deduct_credits', { amount: getWallpaperCost(wallpaper) }).abortSignal(signal), 15_000);
-                        if (error) throw error;
-                    } catch {
-                        throw new Error('ยังยืนยันรายการเครดิตไม่ได้ กรุณาตรวจสอบยอดก่อนลองใหม่');
-                    }
+                    if (confirmedBalance === null) throw new Error('กรุณายืนยันรายการใหม่');
+                    const { error } = await confirmedDebit('wallpaper', session.user.id, getWallpaperCost(wallpaper), confirmedBalance, { wallpaperId: wallpaper.id });
+                    if (error) throw new Error(error.message);
                     window.dispatchEvent(new Event('force_credits_update'));
                 },
                 deliver: ({ blob, format }) => {
@@ -393,6 +395,11 @@ function WallpapersContent({ initialCategory: propCategory, initialDay: propDay,
                     deliveredAttempts.current.add(attemptId);
                     trackIdle('wallpapers.download.success', { metadata: fileMetadata });
                     // Counting is best effort and must not delay file delivery.
+                    if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
+                        // The Worker counts paid downloads. Free files only update the local view.
+                        updateLocalDownloads(wallpaper);
+                        return;
+                    }
                     void withWallpaperTimeout(() => supabase.rpc('increment_wallpaper_downloads', { wallpaper_id: wallpaper.id }), 10_000)
                         .then(({ data, error }) => {
                             if (error) throw error;

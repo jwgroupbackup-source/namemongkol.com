@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 import { reportAuth, reportFailure, reportResponse } from './comparisonReportServer';
 import { commerceService } from './commerceServer';
+import { creditServiceKey } from './creditServiceKey';
 import { buildPremiumNameCatalog } from './premiumNameCatalog';
 import { fetchPublicPremiumNameDetails } from './premiumNameDetails';
 import { calculateEffectiveCredits } from '@/utils/credits';
@@ -16,8 +17,7 @@ const selection = 'id,user_id,input,snapshot,unlocked_at,context';
 // routes must continue to use their anonymous or session-scoped clients.
 async function premiumAnalysisService() {
     if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1') return commerceService();
-    const { env } = await import('cloudflare:workers');
-    const key = env.NM_PREMIUM_SUPABASE_SECRET;
+    const key = await creditServiceKey();
     if (!key) throw new Error('Premium service unavailable');
     return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, key, {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },

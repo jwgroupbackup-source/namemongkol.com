@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabaseServer';
 import { getPremiumNicknameCatalog } from '@/lib/auspiciousNicknameCatalogServer';
-import { normalizeNicknameFilters } from '@/lib/auspiciousNicknameShared';
+import { NICKNAME_UNLOCK_COST, normalizeNicknameFilters } from '@/lib/auspiciousNicknameShared';
+import { catalogPurchaseConflict } from '@/lib/catalogPurchase';
+import { creditServiceKey } from '@/lib/creditServiceKey';
 import {
     NICKNAME_CATALOG_VERSION,
     queryNicknames,
@@ -48,15 +50,18 @@ export async function POST(request: Request) {
         const supabase = await createClient();
         const {
             data: { user },
+            error: authError,
         } = await supabase.auth.getUser();
-        if (!user)
+        if (authError || !user || user.is_anonymous)
             return NextResponse.json(
                 { success: false, status: 'login_required' },
                 { status: 401, headers },
             );
+        const conflict = catalogPurchaseConflict(request, user.id, NICKNAME_UNLOCK_COST);
+        if (conflict) return conflict;
         const filters = normalizeNicknameFilters(input.data.filters);
-        const admin = getNicknameAdminClient();
-        const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        const secret = await creditServiceKey();
+        const admin = secret ? getNicknameAdminClient(secret) : null;
         if (!admin || !secret)
             return NextResponse.json(
                 { success: false, error: 'ระบบปลดล็อกยังไม่พร้อมใช้งาน' },
@@ -138,7 +143,7 @@ export async function POST(request: Request) {
             p_filters: quote.filters,
             p_snapshot: candidates,
         });
-        if (error) throw new Error('Nickname purchase could not be completed');
+        if (error || !data) throw new Error('Nickname purchase could not be completed');
         if (data.status === 'insufficient_credits')
             return NextResponse.json(
                 {
@@ -158,6 +163,8 @@ export async function POST(request: Request) {
                 },
                 { status: 409, headers },
             );
+        if (!['unlocked', 'already_unlocked'].includes(data.status))
+            throw new Error('Nickname receipt unavailable');
         return NextResponse.json(
             {
                 ...(await buildNicknameResponse(filters, supabase, user.id)),

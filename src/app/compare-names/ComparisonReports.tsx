@@ -6,13 +6,14 @@ import { FileText, Download, History } from 'lucide-react';
 import { COMPARISON_REPORT_COST, type ComparisonInput, type ComparisonReport, type ComparisonReportListItem } from '@/lib/comparisonReport';
 import type { NameComparison } from '@/lib/nameComparison';
 import { trackEvent } from '@/lib/analytics';
+import { catalogTopupUrl, submitCatalogPurchase } from '@/lib/catalogPurchase';
 import { supabase } from '@/utils/supabase';
 import { ComparisonReportContent } from './ComparisonReportContent';
 import styles from './comparison.module.css';
 
 export const COMPARISON_DRAFT_KEY = 'namemongkol:comparison-draft:v1';
 const API = '/api/compare-names/reports';
-type Quote = { input: ComparisonInput; balance: number; cost: number };
+type Quote = { userId: string; input: ComparisonInput; balance: number; cost: number };
 const track = (event: string, count?: number) => void trackEvent(`compare_names.report.${event}`, { metadata: { ...(count ? { count } : {}), cost: COMPARISON_REPORT_COST } });
 
 async function readResponse(response: Response) {
@@ -41,6 +42,7 @@ export function ComparisonReports({ rows }: { rows: NameComparison[] | null }) {
     const exportRef = useRef<HTMLDivElement>(null);
     const activeReport = useRef<HTMLElement>(null);
     const requestVersion = useRef(0);
+    const purchasing = useRef(false);
     const authUserId = useRef<string | null | undefined>(undefined);
     const invalidateRequests = useCallback(() => { requestVersion.current++; }, []);
 
@@ -105,7 +107,8 @@ export function ComparisonReports({ rows }: { rows: NameComparison[] | null }) {
             if (version !== requestVersion.current) return;
             setBalance(body.remainingCredits);
             if (body.report) { showReport(body.report); track('unlock_reopen', rows.length); return; }
-            setQuote({ input, balance: body.remainingCredits, cost: body.cost });
+            if (!body.userId || body.cost !== COMPARISON_REPORT_COST || !Number.isFinite(body.remainingCredits)) throw new Error('ไม่สามารถตรวจสอบราคาได้ กรุณาลองใหม่');
+            setQuote({ userId: body.userId, input, balance: body.remainingCredits, cost: body.cost });
             dialog.current?.showModal();
             track('unlock_confirmation', rows.length);
             if (body.remainingCredits < body.cost) track('unlock_insufficient', rows.length);
@@ -114,25 +117,27 @@ export function ComparisonReports({ rows }: { rows: NameComparison[] | null }) {
     }
 
     async function purchase() {
-        if (!quote || busy) return;
+        if (!quote || busy || purchasing.current || quote.balance < quote.cost) return;
+        purchasing.current = true;
         const version = ++requestVersion.current;
         setBusy(true); setError('');
         track('unlock_confirm', quote.input.names.length);
         try {
-            const response = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(quote.input), cache: 'no-store' });
+            const response = await submitCatalogPurchase(API, quote.userId, quote.cost, quote.input, AbortSignal.timeout(20000));
             const body = await response.json();
             if (version !== requestVersion.current) return;
             if (response.status === 401) { dialog.current?.close(); login(quote.input); return; }
-            if (response.status === 402) {
+            if (response.status === 402 && body.status === 'insufficient_credits') {
                 setBalance(body.remainingCredits); setQuote(previous => previous ? { ...previous, balance: body.remainingCredits } : null);
                 track('unlock_insufficient', quote.input.names.length); return;
             }
-            if (!response.ok) throw new Error(body.error || 'บันทึกไม่สำเร็จ กรุณาลองใหม่');
+            if (!response.ok || !body.success || !body.report) throw new Error(body.error || 'บันทึกไม่สำเร็จ กรุณาลองใหม่');
             setBalance(body.remainingCredits); dialog.current?.close(); setQuote(null); showReport(body.report);
+            window.dispatchEvent(new Event('force_credits_update'));
             track(body.status === 'already_unlocked' ? 'unlock_reopen' : 'unlock_success', quote.input.names.length);
             setPage(1); setReload(value => value + 1);
         } catch (failure) { if (version === requestVersion.current) setError(failure instanceof Error ? failure.message : 'บันทึกไม่สำเร็จ หากการเชื่อมต่อขาดให้ลองใหม่ ชุดเดิมไม่หักซ้ำ'); }
-        finally { setBusy(false); }
+        finally { purchasing.current = false; setBusy(false); }
     }
 
     async function openSaved(id: string) {
@@ -191,7 +196,7 @@ export function ComparisonReports({ rows }: { rows: NameComparison[] | null }) {
             {quote && <><h2 id="report-confirm-title">ยืนยันเปิดรายงาน {quote.input.names.length} ชื่อ</h2><p>ใช้ {quote.cost} เครดิต · เปิดชุดเดิมซ้ำและดาวน์โหลดได้ตลอด</p><p>เครดิตคงเหลือ {quote.balance}{quote.balance >= quote.cost ? ` → หลังซื้อ ${quote.balance - quote.cost} เครดิต` : ' เครดิต'}</p><p className={styles.reportMeta}>เปลี่ยนชื่อ นามสกุล หรือวันเกิด ถือเป็นชุดใหม่ที่ใช้เครดิตอีกครั้ง</p>
                 {quote.balance < quote.cost && <p className={styles.reportWarning}>เครดิตไม่เพียงพอ ต้องการอีก {quote.cost - quote.balance} เครดิต</p>}
                 {error && <p role="alert" className={styles.reportWarning}>{error} หากการเชื่อมต่อขาดให้ลองใหม่ ชุดเดิมไม่หักซ้ำ</p>}
-                <div className={styles.reportActions}><button type="button" disabled={busy} onClick={() => { dialog.current?.close(); setQuote(null); }}>ยกเลิก</button>{quote.balance < quote.cost ? <Link href="/topup?redirect=%2Fcompare-names">ไปเติมเครดิต</Link> : <button type="button" className={styles.reportPrimary} disabled={busy} onClick={purchase}>{busy ? 'กำลังบันทึก…' : `ยืนยัน · ใช้ ${quote.cost} เครดิต`}</button>}</div></>}
+                <div className={styles.reportActions}><button type="button" disabled={busy} onClick={() => { dialog.current?.close(); setQuote(null); }}>ยกเลิก</button>{quote.balance < quote.cost ? <Link href={`${catalogTopupUrl}?redirect=%2Fcompare-names`}>ไปเติมเครดิต</Link> : <button type="button" className={styles.reportPrimary} disabled={busy} onClick={purchase}>{busy ? 'กำลังบันทึก…' : `ยืนยัน · ใช้ ${quote.cost} เครดิต`}</button>}</div></>}
         </dialog>
     </div>;
 }

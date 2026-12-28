@@ -34,13 +34,15 @@ function expected(path, method) {
   if (method !== 'GET') {
     if (method !== 'POST') return 405;
     if (path in freeQueries) return 200;
-    if (['/api/auth/login','/api/search/unlock'].includes(path)) return 400;
-    return path === '/api/premium-analysis' ? 401 : 405;
+    if (['/api/auth/login','/api/search/unlock','/api/credits/debit','/api/nicknames/unlock','/api/pet-names/unlock'].includes(path)) return 400;
+    if (['/api/premium-analysis','/api/compare-names/reports','/api/wallpapers/download','/api/analyze-aura',
+      '/api/analyze-palm','/api/analyze-phone-ai'].includes(path)) return 401;
+    return 405;
   }
   if (previewAdminPages.includes(path) || path === '/auth/callback') return 307;
   if (previewAdminApis.includes(path) || path.startsWith('/api/compare-names/reports') || path === '/api/premium-analysis') return 401;
   if (path.startsWith('/admin') || path.startsWith('/api/admin/') || [
-    '/api/auth/login','/api/wallpapers/download','/api/wallpapers/products',
+    '/api/auth/login','/api/wallpapers/download',
     '/register','/history','/topup','/profile','/auth/update-password','/slip-verification',
   ].includes(path)) return 403;
   return 200;

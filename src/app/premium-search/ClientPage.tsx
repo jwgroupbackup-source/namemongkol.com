@@ -4,6 +4,7 @@ import Link from 'next/link';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, Lock, Search, RotateCcw, SlidersHorizontal, CheckCircle2 } from 'lucide-react';
 import { supabase } from '@/utils/supabase';
+import { topupLabel, openTopup } from '@/services/confirmedDebit';
 import { getPrediction } from '@/utils/getPrediction';
 import { useRouter } from 'next/navigation';
 import { useLanguage } from '@/components/LanguageProvider';
@@ -276,7 +277,7 @@ export default function ClientPage({ freeNamesCount }: { freeNamesCount: number 
                     text: t('pages.premiumSearch.alerts.creditsText'),
                     icon: 'warning',
                     showCancelButton: true,
-                    confirmButtonText: t('pages.premiumSearch.alerts.creditsConfirm'),
+                    confirmButtonText: process.env.NEXT_PUBLIC_CF_PREVIEW === '1' ? topupLabel : t('pages.premiumSearch.alerts.creditsConfirm'),
                     cancelButtonText: t('pages.premiumSearch.alerts.creditsCancel'),
                     confirmButtonColor: '#10b981',
                     cancelButtonColor: '#64748b',
@@ -287,7 +288,7 @@ export default function ClientPage({ freeNamesCount }: { freeNamesCount: number 
                 });
                 if (result.isConfirmed) {
                     void trackEvent('funnel.premium.topup_open');
-                    router.push('/topup');
+                    openTopup(router);
                 }
                 return;
             }
@@ -319,22 +320,20 @@ export default function ClientPage({ freeNamesCount }: { freeNamesCount: number 
             });
 
             try {
-                await deductCredits(amount);
+                const details = { userId: user.id, selectedDay, targetScore, leadingCharType, selectedLetter: letter, unlockedNames: offer.unlockedNames };
+                const { recorded } = await deductCredits(amount, credits, details);
                 if (account.current !== current) return;
                 setUnlockedCounts(prev => ({ ...prev, [letter]: offer.visibleCount }));
                 setUserCredits(credits - amount);
                 window.dispatchEvent(new Event('force_credits_update'));
+                let historyFailed = recorded === false;
                 try {
-                    await savePremiumUnlockHistoryIfEligible({
-                        userId: user.id,
-                        selectedDay,
-                        targetScore,
-                        leadingCharType,
-                        selectedLetter: letter,
-                        unlockedNames: offer.unlockedNames,
-                    });
+                    await savePremiumUnlockHistoryIfEligible(details);
                 } catch (historyError) {
                     console.warn('Premium unlock history could not be saved:', historyError);
+                    historyFailed = true;
+                }
+                if (historyFailed && account.current === current) {
                     setUnlockError('ปลดล็อกสำเร็จแล้ว แต่บันทึกประวัติไม่สำเร็จ รายชื่อเปิดให้ดูแล้ว ไม่ต้องปลดล็อกซ้ำ');
                 }
                 void trackEvent('funnel.premium.unlock_success', {
@@ -344,7 +343,7 @@ export default function ClientPage({ freeNamesCount }: { freeNamesCount: number 
                 console.error('Search Error:', err);
                 await Swal.fire({
                     title: t('pages.premiumSearch.alerts.errorTitle'),
-                    text: t('pages.premiumSearch.alerts.errorText'),
+                    text: err instanceof Error ? err.message : t('pages.premiumSearch.alerts.errorText'),
                     icon: 'error',
                     confirmButtonText: 'OK',
                     background: '#0f172a',

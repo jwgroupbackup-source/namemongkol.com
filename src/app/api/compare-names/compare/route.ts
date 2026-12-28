@@ -12,6 +12,8 @@ import {
     reportService,
 } from '@/lib/comparisonReportServer';
 import { calculateEffectiveCredits } from '@/utils/credits';
+import { catalogPurchaseConflict } from '@/lib/catalogPurchase';
+import { creditServiceKey } from '@/lib/creditServiceKey';
 export const dynamic = 'force-dynamic';
 const unavailable = (error?: { code?: string } | null) =>
     reportFailure(
@@ -47,18 +49,20 @@ export async function POST(request: Request) {
                     parsed.data.day,
                 ),
             });
-        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1') {
-            return reportFailure(403, 'เว็บทดลองเปิดให้เปรียบเทียบฟรี 2–3 ชื่อเท่านั้น ไม่มีการหักเครดิต');
-        }
         const { client, user } = await reportAuth();
         if (!user || user.is_anonymous)
             return reportFailure(
                 401,
                 'กรุณาเข้าสู่ระบบเพื่อเปรียบเทียบมากกว่า 3 ชื่อ',
             );
-        const service = reportService();
+        const preview = new URL(request.url).searchParams.get('preview') === '1';
+        if (!preview) {
+            const conflict = catalogPurchaseConflict(request, user.id, cost);
+            if (conflict) return conflict;
+        }
+        const service = reportService((await creditServiceKey()) ?? '');
         if (!service) return unavailable();
-        if (new URL(request.url).searchParams.get('preview') === '1') {
+        if (preview) {
             const [existing, balance] = await Promise.all([
                 client
                     .from('comparison_access')
@@ -86,6 +90,7 @@ export async function POST(request: Request) {
                     ? 'already_unlocked'
                     : 'confirmation_required',
                 cost: existing.data ? 0 : cost,
+                userId: user.id,
                 remainingCredits: calculateEffectiveCredits(balance.data),
                 ...(existing.data ? { rows } : {}),
             });

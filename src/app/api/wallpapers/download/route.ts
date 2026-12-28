@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { PAID_WALLPAPERS } from '@/data/paidWallpapers';
+import { catalogPurchaseConflict } from '@/lib/catalogPurchase';
 import { paidWallpaperError, paidWallpaperRequest } from '@/lib/paidWallpaper';
 import { WALLPAPER_ORIGINAL_BUCKET, WALLPAPER_PRIVATE_HEADERS, wallpaperAuth, wallpaperJson, wallpaperService, wallpaperUnavailable } from '@/lib/paidWallpaperServer';
 
@@ -18,10 +19,12 @@ export async function POST(request: Request) {
         try { body = await request.json(); } catch { return wallpaperJson({ error: 'ข้อมูลดาวน์โหลดไม่ถูกต้อง' }, 400); }
         const parsed = paidWallpaperRequest.safeParse(body);
         if (!parsed.success) return wallpaperJson({ error: 'ข้อมูลดาวน์โหลดไม่ถูกต้อง' }, 400);
-        const service = wallpaperService();
-        if (!service) return wallpaperUnavailable();
         const { productId, requestId, action } = parsed.data;
         const product = PAID_WALLPAPERS.find(item => item.id === productId)!;
+        const conflict = catalogPurchaseConflict(request, user.id, action === 'retry' ? 0 : product.cost);
+        if (conflict) return conflict;
+        const service = await wallpaperService();
+        if (!service) return wallpaperUnavailable();
         const { data: asset, error } = await service.from('wallpaper_products').select('id,cost,active,original_path,sha256,bytes').eq('id', productId).maybeSingle();
         if (error) return wallpaperUnavailable();
         if (!asset?.active) return wallpaperJson({ error: 'ภาพนี้ยังไม่พร้อมดาวน์โหลด' }, 404);

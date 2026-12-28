@@ -1,4 +1,5 @@
 import { supabase } from '@/utils/supabase';
+import { availableSearchCredits } from '@/lib/searchPurchase';
 
 /**
  * คำนวณเครดิตที่ใช้ได้จริง (รวม welcome_credits ที่ยังไม่หมดอายุ)
@@ -22,28 +23,18 @@ export async function getEffectiveCredits(userId: string): Promise<{
     }
 
     const purchased = data.credits ?? 0;
-    let welcome = data.welcome_credits ?? 0;
-    let welcomeExpiresAt: Date | null = null;
-    let welcomeExpired = true;
-
-    if (welcome > 0 && data.welcome_credits_granted_at) {
-        const grantedAt = new Date(data.welcome_credits_granted_at);
-        welcomeExpiresAt = new Date(grantedAt.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-        if (new Date() < welcomeExpiresAt) {
-            welcomeExpired = false;
-        } else {
-            welcome = 0; // หมดอายุแล้ว
-            welcomeExpiresAt = null;
-        }
-    }
+    const total = calculateEffectiveCredits(data);
+    const welcome = total - purchased;
+    const welcomeExpiresAt = welcome > 0
+        ? new Date(Date.parse(data.welcome_credits_granted_at) + 30 * 86400000)
+        : null;
 
     return {
-        total: purchased + welcome,
+        total,
         purchased,
         welcome,
         welcomeExpiresAt,
-        welcomeExpired
+        welcomeExpired: !welcomeExpiresAt,
     };
 }
 
@@ -56,16 +47,9 @@ export function calculateEffectiveCredits(data: {
     welcome_credits?: number | null;
     welcome_credits_granted_at?: string | null;
 }): number {
-    const purchased = data.credits ?? 0;
-    let welcome = data.welcome_credits ?? 0;
-
-    if (welcome > 0 && data.welcome_credits_granted_at) {
-        const grantedAt = new Date(data.welcome_credits_granted_at).getTime();
-        const thirtyDays = 30 * 24 * 60 * 60 * 1000;
-        if (Date.now() >= grantedAt + thirtyDays) {
-            welcome = 0; // หมดอายุแล้ว
-        }
-    }
-
-    return purchased + welcome;
+    return availableSearchCredits({
+        credits: data.credits ?? 0,
+        welcome_credits: data.welcome_credits ?? 0,
+        welcome_credits_granted_at: data.welcome_credits_granted_at ?? null,
+    });
 }

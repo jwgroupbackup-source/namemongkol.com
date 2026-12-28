@@ -8,7 +8,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
     try {
         return await withWallpaperTimeout(async () => {
-            const service = wallpaperService();
+            const service = await wallpaperService();
             const [catalog, { client, user }] = await Promise.all([
                 service ? service.from('wallpaper_products').select('id,cost,active').in('id', PAID_WALLPAPERS.map(product => product.id)) : null,
                 wallpaperAuth(),

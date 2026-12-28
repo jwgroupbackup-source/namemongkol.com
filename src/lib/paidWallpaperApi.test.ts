@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+vi.mock('cloudflare:workers', () => ({ env: { NM_PREMIUM_SUPABASE_SECRET: 'worker-fixture' } }));
+afterEach(() => vi.unstubAllEnvs());
 vi.mock('server-only', () => ({}));
 vi.mock('@/utils/supabase', () => ({ supabase: {} }));
 vi.mock('@/data/financeWallpapers', () => ({
@@ -59,6 +61,26 @@ beforeEach(() => {
     state.fileError = null;
     state.file = new Blob(['PNG-fixture'], { type: 'image/png' });
     state.rpc.mockReset().mockResolvedValue({ data: { status: 'charged', remaining_credits: 10, expires_at: '2026-11-19T04:00:00+00:00' }, error: null });
+});
+
+test('preview reads the private asset, charges only on confirmation, and retries at zero cost', async () => {
+    vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '');
+    expect((await (await GET()).json()).products).toContainEqual(expect.objectContaining({ id: payload.productId, available: true }));
+    const charge = request();
+    charge.headers.set('X-NM-Account', 'member-a');
+    charge.headers.set('X-NM-Confirmed-Cost', '0');
+    expect((await POST(charge.clone())).status).toBe(409);
+    expect(state.rpc).not.toHaveBeenCalled();
+    charge.headers.set('X-NM-Confirmed-Cost', '15');
+    expect((await POST(charge)).status).toBe(200);
+    expect(state.rpc).toHaveBeenCalledWith('purchase_wallpaper_download', expect.objectContaining({ p_retry_only: false }));
+    const retry = request({ ...payload, action: 'retry' });
+    retry.headers.set('X-NM-Account', 'member-a');
+    retry.headers.set('X-NM-Confirmed-Cost', '0');
+    state.rpc.mockResolvedValueOnce({ data: { status: 'retry', remaining_credits: 10, expires_at: '2026-11-19T04:00:00+00:00' } });
+    expect((await POST(retry)).headers.get('X-Download-Status')).toBe('retry');
+    expect(state.rpc).toHaveBeenLastCalledWith('purchase_wallpaper_download', expect.objectContaining({ p_retry_only: true, p_request_id: payload.requestId }));
 });
 
 test('catalog fails with a retryable private response when auth never finishes', async () => {

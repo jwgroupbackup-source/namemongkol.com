@@ -12,7 +12,10 @@ import { useLiveStats } from '@/hooks/useLiveStats';
 import { supabase } from '@/utils/supabase';
 import { getEffectiveCredits } from '@/utils/credits';
 import { PHONE_AI_COST } from '@/lib/phoneAiPromptDefaults';
+import { submitPaidAnalysis } from '@/lib/paidAnalysis';
 import type { PhoneAiAnalysis } from '@/types';
+
+const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 
 const PhoneHeader = () => {
     const { t } = useLanguage();
@@ -142,6 +145,7 @@ function ClientPageContent() {
 
         const analysis = await analyzePhone(number);
         if (analysis) {
+            setAiAnalysis(null);
             setResult(analysis);
         } else {
             setError(t('pages.phoneAnalysis.errors.failed'));
@@ -167,6 +171,7 @@ function ClientPageContent() {
     }, [searchParams, performAnalysis, result]);
 
     const handleAnalyze = async () => {
+        if (aiInFlightRef.current) return;
         setError('');
         if (!phoneNumber) return;
 
@@ -208,12 +213,20 @@ function ClientPageContent() {
     // ── AI Profession Analysis Handler ──
     const handleAiAnalysis = async () => {
         if (!result || !aiProfession.trim() || aiInFlightRef.current) return;
+        aiInFlightRef.current = true;
+        try {
+            await confirmAndAnalyze(result);
+        } finally {
+            aiInFlightRef.current = false;
+        }
+    };
 
+    const confirmAndAnalyze = async (result: IPhoneAnalysisResult) => {
         const Swal = (await import('sweetalert2')).default;
 
         // Step 1: Auth check
         const { data: { user } } = await supabase.auth.getUser();
-        if (!user) {
+        if (!user || user.is_anonymous) {
             const authResult = await Swal.fire({
                 title: '🔒 กรุณาเข้าสู่ระบบ',
                 html: '<p style="color:#5a5a82">คุณต้องเข้าสู่ระบบก่อนใช้งาน AI วิเคราะห์เชิงลึก</p>',
@@ -226,7 +239,7 @@ function ClientPageContent() {
                 confirmButtonColor: '#d97706',
                 customClass: { popup: 'rounded-2xl border border-[#ddddf0] shadow-sm' },
             });
-            if (authResult.isConfirmed) router.push('/login');
+            if (authResult.isConfirmed) router.push('/login?redirect=/phone-analysis');
             return;
         }
 
@@ -245,14 +258,17 @@ function ClientPageContent() {
                 confirmButtonColor: '#d97706',
                 customClass: { popup: 'rounded-2xl border border-[#ddddf0] shadow-sm' },
             });
-            if (topupResult.isConfirmed) router.push('/topup');
+            if (topupResult.isConfirmed) {
+                if (isPreview) window.location.assign('https://www.namemongkol.com/topup');
+                else router.push('/topup');
+            }
             return;
         }
 
         // Step 3: Confirmation
         const confirmResult = await Swal.fire({
             title: '✨ ยืนยันการวิเคราะห์ AI',
-            html: `<p style="color:#5a5a82">วิเคราะห์เชิงลึกตามอาชีพ "<strong style="color:#d97706">${aiProfession.trim()}</strong>" จะใช้ <strong style="color:#d97706">${PHONE_AI_COST} เครดิต</strong></p><p style="color:#5a5a82;margin-top:4px">คุณมี <strong style="color:#10b981">${latestCredits.total} เครดิต</strong> (คงเหลือ ${latestCredits.total - PHONE_AI_COST} เครดิต)</p>`,
+            text: `วิเคราะห์เบอร์ ${result.phoneNumber} สำหรับอาชีพ “${aiProfession.trim()}” ใช้ ${PHONE_AI_COST} เครดิต คุณมี ${latestCredits.total} เครดิต (คงเหลือ ${latestCredits.total - PHONE_AI_COST} เครดิต)`,
             icon: 'question',
             showCancelButton: true,
             confirmButtonText: `ยืนยัน (ใช้ ${PHONE_AI_COST} เครดิต)`,
@@ -264,38 +280,27 @@ function ClientPageContent() {
         });
         if (!confirmResult.isConfirmed) return;
 
-        // Step 4: Call AI API first, deduct credits AFTER success
-        // (avoids broken refund flow — deduct_credits rejects negative amounts)
-        aiInFlightRef.current = true;
         setAiLoading(true);
         setAiAnalysis(null);
 
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), isPreview ? 60_000 : 30_000);
         try {
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), 30000);
-
-            const response = await fetch('/api/analyze-phone-ai', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    phoneNumber: result.phoneNumber,
-                    profession: aiProfession.trim(),
-                    pairs: result.pairs.map(p => ({
-                        pair: p.pair,
-                        level: p.level,
-                        grade: p.grade,
-                        title: p.title,
-                        description: p.description,
-                        tags: p.tags,
-                    })),
-                    grade: result.grade,
-                    stats: result.stats,
-                    totalScore: result.totalScore,
-                }),
-                signal: controller.signal,
-            });
-
-            clearTimeout(timeout);
+            const response = await submitPaidAnalysis('phone-ai', user.id, latestCredits.total, {
+                phoneNumber: result.phoneNumber,
+                profession: aiProfession.trim(),
+                pairs: result.pairs.map(p => ({
+                    pair: p.pair,
+                    level: p.level,
+                    grade: p.grade,
+                    title: p.title,
+                    description: p.description,
+                    tags: p.tags,
+                })),
+                grade: result.grade,
+                stats: result.stats,
+                totalScore: result.totalScore,
+            }, controller.signal);
 
             if (!response.ok) {
                 const errorData = await response.json().catch(() => ({})) as { error?: string; details?: string; code?: string };
@@ -311,23 +316,22 @@ function ClientPageContent() {
             }
 
             const data = await response.json();
-            if (data.success && data.analysis) {
-                // Step 5: Deduct credits only after successful analysis
-                const { error: deductError } = await supabase.rpc('deduct_credits', { amount: PHONE_AI_COST });
-                if (deductError) {
-                    console.error('[phone-ai] Credit deduction failed after success:', deductError);
-                    // Still show result — credit issue can be resolved separately
+            if (data.success && data.analysis && (!isPreview || data.charged === PHONE_AI_COST)) {
+                // The preview endpoint has already confirmed the session-scoped charge.
+                if (!isPreview) {
+                    const { error: deductError } = await supabase.rpc('deduct_credits', { amount: PHONE_AI_COST });
+                    if (deductError) throw new Error('ยังยืนยันการหักเครดิตไม่ได้ กรุณาตรวจสอบยอดเครดิตก่อนทำรายการใหม่');
                 }
                 window.dispatchEvent(new Event('force_credits_update'));
                 setAiAnalysis(data.analysis);
             } else {
-                throw new Error('Invalid response from AI');
+                throw new Error('ยังยืนยันผลการวิเคราะห์ไม่ได้ กรุณาตรวจสอบยอดเครดิตก่อนทำรายการใหม่');
             }
         } catch (err) {
             console.error('[phone-ai] Analysis failed:', err);
 
-            const errorMessage = err instanceof Error && err.name === 'AbortError'
-                ? 'การวิเคราะห์ใช้เวลานานเกินไป กรุณาลองใหม่'
+            const errorMessage = err instanceof TypeError || err instanceof SyntaxError || (err instanceof Error && err.name === 'AbortError')
+                ? 'ยังยืนยันผลการวิเคราะห์ไม่ได้ กรุณาตรวจสอบยอดเครดิตก่อนทำรายการใหม่'
                 : err instanceof Error
                     ? err.message
                     : 'ไม่สามารถวิเคราะห์ได้ กรุณาลองใหม่';
@@ -341,8 +345,8 @@ function ClientPageContent() {
                 customClass: { popup: 'rounded-2xl border border-[#ddddf0] shadow-sm' },
             });
         } finally {
+            clearTimeout(timeout);
             setAiLoading(false);
-            aiInFlightRef.current = false;
         }
     };
 
@@ -369,6 +373,7 @@ function ClientPageContent() {
                                 <input
                                     type="text"
                                     value={phoneNumber}
+                                    disabled={aiLoading}
                                     onChange={(e) => {
                                         const val = e.target.value.replace(/\D/g, '');
                                         if (val.length <= 10) setPhoneNumber(val);
@@ -379,7 +384,7 @@ function ClientPageContent() {
                                 />
                                 <button
                                     onClick={handleAnalyze}
-                                    disabled={loading || phoneNumber.length !== 10}
+                                    disabled={aiLoading || loading || phoneNumber.length !== 10}
                                     data-track="phone.hero.analyze"
                                     className={`
                                         px-6 sm:px-8 py-4 rounded-2xl font-bold transition-all flex items-center justify-center gap-2 min-w-full sm:min-w-[160px]
@@ -427,6 +432,7 @@ function ClientPageContent() {
                         <PhoneAnalysisResult
                             result={result}
                             onReset={() => {
+                                if (aiInFlightRef.current) return;
                                 window.location.href = '/phone-analysis';
                             }}
                             aiAnalysis={aiAnalysis}
@@ -437,6 +443,7 @@ function ClientPageContent() {
                         />
 
                         <button
+                            disabled={aiLoading}
                             onClick={() => {
                                 window.location.href = '/phone-analysis';
                             }}

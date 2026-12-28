@@ -2,6 +2,7 @@ import 'server-only';
 import { createClient as createServiceClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/utils/supabaseServer';
+import { creditServiceKey } from '@/lib/creditServiceKey';
 
 export const WALLPAPER_PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store', Vary: 'Cookie', 'X-Content-Type-Options': 'nosniff' };
 export const WALLPAPER_ORIGINAL_BUCKET = 'premium-wallpaper-originals';
@@ -16,9 +17,9 @@ export async function wallpaperAuth() {
     return { client, user: error || user?.is_anonymous ? null : user };
 }
 
-export function wallpaperService() {
+export async function wallpaperService() {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const key = await creditServiceKey();
     return url && key ? createServiceClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }) : null;
 }
 

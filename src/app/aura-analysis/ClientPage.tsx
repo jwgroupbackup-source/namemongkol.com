@@ -28,11 +28,13 @@ import { toPng } from 'html-to-image';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/utils/supabase';
 import { getEffectiveCredits } from '@/utils/credits';
+import { paidAnalysisCosts, submitPaidAnalysis } from '@/lib/paidAnalysis';
 import type { AuraResult } from '@/data/auraAnalysis';
 import { LOADING_MESSAGES } from '@/data/auraAnalysis';
 import { AuraCosmicBackground } from '@/components/AuraCosmicBackground';
 
-const AURA_ANALYSIS_COST = 10;
+const AURA_ANALYSIS_COST = paidAnalysisCosts.aura;
+const isPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 const COOLDOWN_SECONDS = 30;
 
 // ---------------------------------------------------------------------------
@@ -77,29 +79,21 @@ export default function ClientPage() {
     // Fetch and watch credits
     // -----------------------------------------------------------------------
     useEffect(() => {
-        const fetchCredits = async () => {
-            try {
-                const { data: { user } } = await supabase.auth.getUser();
-                if (user) {
-                    const credits = await getEffectiveCredits(user.id);
-                    setUserCredits(credits.total);
-                }
-            } catch {
-                // Not logged in
-            }
-        };
-        fetchCredits();
-
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
-            if (session?.user) {
-                const credits = await getEffectiveCredits(session.user.id);
-                setUserCredits(credits.total);
-            } else {
-                setUserCredits(null);
-            }
+        // Supabase holds its auth lock while running callbacks. Defer database reads.
+        let version = 0;
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+            const current = ++version;
+            const user = session?.user;
+            if (!user || user.is_anonymous) return setUserCredits(null);
+            setTimeout(() => {
+                if (current !== version) return;
+                void getEffectiveCredits(user.id).then(credits => {
+                    if (current === version) setUserCredits(credits.total);
+                }).catch(() => { if (current === version) setUserCredits(null); });
+            }, 0);
         });
 
-        return () => { subscription.unsubscribe(); };
+        return () => { version++; subscription.unsubscribe(); };
     }, []);
 
     // Clean up interval on unmount
@@ -161,7 +155,7 @@ export default function ClientPage() {
 
             // 1. Check Auth
             const { data: { user } } = await supabase.auth.getUser();
-            if (!user) {
+            if (!user || user.is_anonymous) {
                 const authResult = await Swal.fire({
                     title: '🔒 กรุณาเข้าสู่ระบบ',
                     html: '<p style="color:#cbd5e1">คุณต้องเข้าสู่ระบบก่อนจึงจะวิเคราะห์ออร่าได้</p>',
@@ -185,7 +179,8 @@ export default function ClientPage() {
             const latestCredits = await getEffectiveCredits(user.id);
             setUserCredits(latestCredits.total);
 
-            const retryingRequest = paidRequestRef.current?.key === JSON.stringify({ name: trimmed, purpose, gender });
+            const requestKey = JSON.stringify({ userId: user.id, name: trimmed, purpose, gender: purpose === 'brand' ? undefined : gender });
+            const retryingRequest = paidRequestRef.current?.key === requestKey;
             if (latestCredits.total < AURA_ANALYSIS_COST && !retryingRequest) {
                 const topupResult = await Swal.fire({
                     title: '💰 เครดิตไม่เพียงพอ',
@@ -200,7 +195,8 @@ export default function ClientPage() {
                     customClass: { popup: 'rounded-2xl border border-amber-500/20' },
                 });
                 if (topupResult.isConfirmed) {
-                    router.push('/topup');
+                    if (isPreview) window.location.assign('https://www.namemongkol.com/topup');
+                    else router.push('/topup');
                 }
                 inFlightRef.current = false;
                 return;
@@ -209,10 +205,10 @@ export default function ClientPage() {
             // 3. Confirmation
             const confirmResult = await Swal.fire({
                 title: '✨ ยืนยันการวิเคราะห์ออร่าด้วย AI',
-                html: retryingRequest ? '<p>ตรวจสอบผลของรายการเดิม หากทำสำเร็จแล้วจะไม่ใช้เครดิตซ้ำ</p>' : `<p style="color:#cbd5e1">การวิเคราะห์จะใช้ <strong style="color:#fbbf24">${AURA_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#34d399">${latestCredits.total} เครดิต</strong> (คงเหลือ ${latestCredits.total - AURA_ANALYSIS_COST} เครดิต)</p>`,
+                html: retryingRequest ? `<p>ถ้ามีผลเดิมจะเปิดให้โดยไม่หักซ้ำ หากยังไม่มีผลจะวิเคราะห์ใหม่และใช้ ${AURA_ANALYSIS_COST} เครดิตเมื่อสำเร็จ คุณมี ${latestCredits.total} เครดิต</p>` : `<p style="color:#cbd5e1">การวิเคราะห์จะใช้ <strong style="color:#fbbf24">${AURA_ANALYSIS_COST} เครดิต</strong></p><p style="color:#cbd5e1;margin-top:4px">คุณมี <strong style="color:#34d399">${latestCredits.total} เครดิต</strong> (คงเหลือ ${latestCredits.total - AURA_ANALYSIS_COST} เครดิต)</p>`,
                 icon: 'question',
                 showCancelButton: true,
-                confirmButtonText: retryingRequest ? 'ตรวจสอบรายการเดิม' : `ยืนยัน (ใช้ ${AURA_ANALYSIS_COST} เครดิต)`,
+                confirmButtonText: retryingRequest ? `ยืนยัน (สูงสุด ${AURA_ANALYSIS_COST} เครดิต)` : `ยืนยัน (ใช้ ${AURA_ANALYSIS_COST} เครดิต)`,
                 cancelButtonText: 'ยกเลิก',
                 background: '#1e293b',
                 color: '#fff',
@@ -226,7 +222,6 @@ export default function ClientPage() {
             }
 
             // The server commits the charge only after producing a valid result.
-            const requestKey = JSON.stringify({ name: trimmed, purpose, gender });
             if (paidRequestRef.current?.key !== requestKey) paidRequestRef.current = { key: requestKey, id: crypto.randomUUID() };
 
             // 5. Transition to loading state
@@ -234,24 +229,19 @@ export default function ClientPage() {
             setStep('loading');
 
             const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 65_000); // Route is maxDuration 60s
+            const timeoutId = setTimeout(() => controller.abort(), isPreview ? 105_000 : 65_000);
 
             try {
-                const res = await fetch('/api/analyze-aura', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        name: trimmed,
-                        purpose,
-                        gender: purpose === 'brand' ? undefined : gender,
-                        requestId: paidRequestRef.current!.id,
-                    }),
-                    signal: controller.signal,
-                });
+                const res = await submitPaidAnalysis('aura', user.id, latestCredits.total, {
+                    name: trimmed,
+                    purpose,
+                    gender: purpose === 'brand' ? undefined : gender,
+                    requestId: paidRequestRef.current.id,
+                }, controller.signal);
                 
                 clearTimeout(timeoutId);
 
-                const json = await res.json();
+                const json = await res.json().catch(() => ({ error: 'ยังยืนยันรายการไม่ได้ กรุณาตรวจสอบรายการเดิมอีกครั้ง' }));
 
                 if (!res.ok || !json.success) {
                     // Check quota/rate limiting

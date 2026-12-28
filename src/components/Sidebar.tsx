@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { topupHref, topupLabel } from '@/lib/topupDestination';
 import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import { Home, Search, Info, Sparkles, LogIn, LogOut, User as UserIcon, ClipboardList, Crown, Zap, History as HistoryIcon, Settings, Image as ImageIcon, BookOpen, Smartphone, MessageCircle, Hand, Wand2, PawPrint, Smile, ShoppingBag } from 'lucide-react';
@@ -500,7 +501,7 @@ export const Sidebar = ({ isOpen, onClose }: SidebarProps) => {
                                                 <Sparkles size={14} />
                                                 <span>{credits} {t('nav.credits', 'Credits')}</span>
                                             </div>
-                                            <Link prefetch={false} href="/topup" onClick={() => onClose()} className="text-[11px] text-emerald-950 hover:text-emerald-900 font-bold bg-emerald-400 hover:bg-emerald-300 px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-500/20 hover:-translate-y-0.5">
+                                            <Link prefetch={false} href={topupHref} title={topupLabel} onClick={() => onClose()} className="text-[11px] text-emerald-950 hover:text-emerald-900 font-bold bg-emerald-400 hover:bg-emerald-300 px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 shadow-lg shadow-emerald-500/20 hover:-translate-y-0.5">
                                                 <Zap size={12} fill="currentColor" /> {t('nav.topup')}
                                             </Link>
                                         </div>

@@ -1,6 +1,7 @@
 import 'server-only';
 import { createClient as createAdminClient } from '@supabase/supabase-js';
 import { createClient } from '@/utils/supabaseServer';
+import { creditServiceKey } from '@/lib/creditServiceKey';
 import type {
     AuspiciousNickname,
     NicknameFilters,
@@ -13,9 +14,8 @@ import {
 import { signNicknameQuote } from './auspiciousNicknameQuote';
 import { getPremiumNicknameCatalog } from './auspiciousNicknameCatalogServer';
 
-export function getNicknameAdminClient() {
+export function getNicknameAdminClient(secret: string) {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
     return url && secret
         ? createAdminClient(url, secret, {
               auth: { persistSession: false, autoRefreshToken: false },
@@ -77,7 +77,7 @@ export async function buildNicknameResponse(
         access.purchased,
         premium,
     );
-    const secret = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const secret = await creditServiceKey();
     const ready = access.available && Boolean(secret);
     return {
         ...response,

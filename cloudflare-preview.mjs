@@ -1,17 +1,17 @@
-// Limit purchases to the two explicitly confirmed name services.
+// Keep credit purchases on exact member routes. No wildcard writes or Server Actions.
 import app from 'vinext/server/fetch-handler';
-import { previewAdminRead, previewReadQueries, previewReportRead } from './src/lib/previewRoutes.ts';
+import { previewAdminRead, previewCreditPosts, previewReadQueries, previewReportRead } from './src/lib/previewRoutes.ts';
 export * from 'vinext/server/fetch-handler';
 
 const allowedApi = new Set([
   '/api/live-stats', '/api/public/stats', '/api/public/home-sections',
   '/api/public/compare-names-views', '/api/public/names', '/api/public/name-suggestions',
   '/api/public/popular-names', '/api/public/premium-names', '/api/pricing',
-  '/api/articles/views', '/api/public/nicknames',
+  '/api/articles/views', '/api/public/nicknames', '/api/public/wallpapers',
 ]);
 const restricted = /^\/(admin|auth|topup|register|history|profile|slip-verification|dev-pricing-demo)(\/|\.rsc$|$)/i;
 const privatePath = path => previewAdminRead(path) || previewReportRead(path)
-  || previewReadQueries.includes(path)
+  || previewReadQueries.includes(path) || previewCreditPosts.includes(path) || path === '/api/wallpapers/products'
   || ['/login', '/login.rsc', '/api/auth/login', '/auth/callback', '/api/search/unlock', '/api/premium-analysis'].includes(path);
 
 function denied(request, status, error) {
@@ -29,8 +29,10 @@ async function dispatch(request, env, ctx, url) {
   const unlock = url.pathname === '/api/search/unlock' && request.method === 'POST';
   const premium = url.pathname === '/api/premium-analysis';
   const query = request.method === 'POST' && previewReadQueries.includes(url.pathname);
+  const purchase = request.method === 'POST' && previewCreditPosts.includes(url.pathname);
+  const products = url.pathname === '/api/wallpapers/products' && request.method === 'GET';
   const report = previewReportRead(url.pathname);
-  const allowedPost = login || unlock || query || (premium && request.method === 'POST');
+  const allowedPost = login || unlock || query || purchase || (premium && request.method === 'POST');
   const callback = url.pathname === '/auth/callback' && request.method === 'GET';
   const adminRead = previewAdminRead(url.pathname);
   if (premium && (!['GET', 'POST'].includes(request.method) || request.headers.has('next-action'))) {
@@ -42,6 +44,11 @@ async function dispatch(request, env, ctx, url) {
   if (allowedPost && (request.headers.get('origin') !== url.origin ||
       !/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? ''))) {
     return Response.json({ success: false, error: 'กรุณาส่งคำขอจากหน้าเว็บไซต์นี้' }, { status: 403 });
+  }
+  if (purchase) {
+    const limit = url.pathname === '/api/analyze-palm' ? 2_000_000
+      : url.pathname === '/api/analyze-aura' ? 8192 : 100_000;
+    if (Number(request.headers.get('content-length')) > limit) return denied(request, 413, 'ข้อมูลมีขนาดใหญ่เกินไป');
   }
   let path;
   try {
@@ -67,12 +74,12 @@ async function dispatch(request, env, ctx, url) {
     response.headers.set('Cache-Control', path === '/api/og' ? 'no-store' : 'public, max-age=3600, s-maxage=86400');
     return response;
   }
-  if (!allowedPost && !adminRead && !premium && !report && /^\/api(\/|$)/i.test(path) && !allowedApi.has(path) && !/^\/api\/public\/name-initials\/[ก-ฮ]$/.test(path)) {
+  if (!allowedPost && !adminRead && !premium && !report && !products && /^\/api(\/|$)/i.test(path) && !allowedApi.has(path) && !/^\/api\/public\/name-initials\/[ก-ฮ]$/.test(path)) {
     return denied(request, 403, 'ยังไม่เปิดให้ใช้งานส่วนนี้บนเว็บทดลอง');
   }
   const input = new Request(request);
   const memberQuery = query && url.pathname !== '/api/public/check-nirun';
-  if (!callback && !adminRead && !unlock && !premium && !report && !memberQuery) input.headers.delete('cookie');
+  if (!callback && !adminRead && !unlock && !premium && !report && !memberQuery && !purchase && !products) input.headers.delete('cookie');
   input.headers.delete('authorization');
   return app.fetch(input, env, ctx);
 }

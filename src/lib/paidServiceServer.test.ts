@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+vi.mock('./creditServiceKey', () => ({ creditServiceKey: vi.fn() }));
 const mocks=vi.hoisted(()=>({user:{id:'owner',is_anonymous:false} as {id:string;is_anonymous:boolean}|null,previous:null as unknown,credits:30,rpc:vi.fn(),generate:vi.fn()}));
 vi.mock('./comparisonReportServer',async()=>{const {NextResponse}=await import('next/server');return {reportAuth:async()=>({user:mocks.user}),reportResponse:(body:unknown,status=200)=>NextResponse.json(body,{status}),reportFailure:(status:number,error:string)=>NextResponse.json({success:false,error},{status})};});
 vi.mock('./commerceServer',()=>({commerceService:()=>({from:(table:string)=>{const chain={select:()=>chain,eq:()=>chain,maybeSingle:async()=>({data:table==='paid_service_results'?mocks.previous:{credits:mocks.credits,welcome_credits:0},error:null})};return chain;},rpc:mocks.rpc})}));
