@@ -19,6 +19,14 @@ vi.mock('./commerceServer', () => ({ commerceService: () => ({
     }, rpc: mocks.rpc,
 }) }));
 vi.mock('./premiumNameDetails', () => ({ fetchPublicPremiumNameDetails: mocks.catalog }));
+vi.mock('cloudflare:workers', () => ({ env: { NM_PREMIUM_SUPABASE_SECRET: 'fixture' } }));
+vi.mock('@supabase/supabase-js', async () => {
+    const { commerceService } = await import('./commerceServer');
+    return { createClient: (_url: string, key: string) => {
+        if (key !== 'fixture') throw new Error('Unexpected binding');
+        return commerceService();
+    } };
+});
 vi.mock('./premiumNameCatalog', () => ({ buildPremiumNameCatalog: (data: unknown) => data }));
 vi.mock('@/utils/premiumAnalysisUtils', () => ({ generatePremiumNames: mocks.generate, getAstrologicalDay: () => 'saturday' }));
 import { recoverPremiumAnalysis, runPremiumAnalysis } from './premiumAnalysisServer';
@@ -28,12 +36,44 @@ const requestId = '10000000-0000-4000-8000-000000000001';
 const request = (body: unknown = { requestId, input }) => new Request('https://example.test/api/premium-analysis', { method: 'POST', body: JSON.stringify(body) });
 const result = [{ name: 'ชื่อทดสอบ', grade: 'A', totalScore: 54, meaning: 'ทดสอบ', notes: [] }];
 describe('atomic premium analysis delivery', () => {
-    it('refuses preview debits for an unmarked user before reading privileged data', async () => {
+    const memberRequest = () => {
+        const req = request();
+        req.headers.set('X-NM-Account', 'owner');
+        req.headers.set('X-NM-Confirmed-Cost', '30');
+        req.headers.set('X-NM-Expected-Balance', '30');
+        return req;
+    };
+    it('allows a real VVIP without a test flag and recovers a confirmed retry without a second debit', async () => {
         vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
         try {
-            const req = request();
-            req.headers.set('X-NM-Account', 'owner');
-            expect((await runPremiumAnalysis(req)).status).toBe(403);
+            const response = await runPremiumAnalysis(memberRequest());
+            expect(response.status).toBe(200);
+            expect(await response.json()).toMatchObject({ success:true, remainingCredits:0 });
+            mocks.previous = { input, snapshot: result, unlocked_at: '2026-12-16',
+                context: { flow: 'legacy_vvip_v1', input_hash: createHash('sha256').update(JSON.stringify(input)).digest('hex') } };
+            mocks.profile.welcome_credits = 0;
+            expect(await (await runPremiumAnalysis(memberRequest())).json()).toMatchObject({ alreadyCompleted:true });
+            expect(mocks.rpc).toHaveBeenCalledExactlyOnceWith('complete_legacy_premium_analysis',
+                expect.objectContaining({p_user_id:'owner',p_request_id:requestId}));
+        } finally { vi.unstubAllEnvs(); }
+    });
+    it('checks price, balance and membership on the preview before generating names', async () => {
+        vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
+        try {
+            const invalid = memberRequest();
+            invalid.headers.delete('X-NM-Confirmed-Cost');
+            expect((await runPremiumAnalysis(invalid)).status).toBe(400);
+            invalid.headers.set('X-NM-Confirmed-Cost', '10');
+            expect((await runPremiumAnalysis(invalid)).status).toBe(400);
+            expect(mocks.filters).toHaveLength(0);
+            mocks.profile.credits = 20;
+            expect((await runPremiumAnalysis(memberRequest())).status).toBe(409);
+            mocks.profile.credits = 0;
+            for (const tier of ['pro','free']) {
+                mocks.profile.tier = tier;
+                expect((await runPremiumAnalysis(memberRequest())).status).toBe(403);
+            }
+            expect(mocks.generate).not.toHaveBeenCalled();
             expect(mocks.rpc).not.toHaveBeenCalled();
         } finally { vi.unstubAllEnvs(); }
     });

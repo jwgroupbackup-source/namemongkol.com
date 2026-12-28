@@ -56,6 +56,8 @@ await check('/api/og/nonexistent-check.png', 404);
 for (const path of ['/', '/shop', '/articles', '/search', '/premium-search', '/premium-analysis']) {
   const html = await check(path);
   assert.match(html, /เว็บทดลอง Cloudflare/);
+  assert.match(html, /ใช้เครดิตจริงร่วมกับเว็บหลักเมื่อกดยืนยัน/);
+  assert.doesNotMatch(html, /เฉพาะบัญชีทดสอบ/);
   assert.doesNotMatch(html, /googletagmanager\.com\/gtm\.js/);
 }
 const login = await check('/login');

@@ -20,6 +20,7 @@ import { supabase } from '@/utils/supabase';
 import { PremiumResult, FocusTopic, getAstrologicalDay } from '@/utils/premiumAnalysisUtils';
 import { formatThaiBirthDate, ThaiDateResult } from '@/utils/thaiDateUtils';
 import { calculateEffectiveCredits } from '@/utils/credits';
+import { submitPurchase } from '@/lib/previewPurchase';
 import { consumePremiumSurnamePrefill } from '@/utils/premiumAnalysisPrefill';
 import { SearchableSelect } from '@/components/SearchableSelect';
 import { ShopRecommendations } from '@/components/shop/ShopRecommendations';
@@ -389,6 +390,7 @@ export default function PremiumAnalysisPage() {
 
         const confirmation = await Swal.fire({
             title: retryingConfirmedRequest ? 'ตรวจสอบรายการเดิม' : 'ยืนยันการวิเคราะห์ชื่อมงคล',
+            footer: isPreview ? 'ใช้ยอดเครดิตเดียวกับเว็บหลัก เมื่อยืนยันและคัดชื่อสำเร็จจะหักเครดิตจริง' : undefined,
             text: retryingConfirmedRequest
                 ? `ถ้าเคยหักเครดิตแล้ว จะเปิดผลเดิมโดยไม่หักซ้ำ หากรายการยังไม่สำเร็จ จะใช้ ${PREMIUM_ANALYSIS_COST} เครดิตจริงเมื่อวิเคราะห์สำเร็จ`
                 : `การวิเคราะห์นี้ใช้ ${PREMIUM_ANALYSIS_COST} เครดิตจริง ยอดจะเปลี่ยนจาก ${latestCredits.toLocaleString('th-TH')} เป็น ${(latestCredits - PREMIUM_ANALYSIS_COST).toLocaleString('th-TH')} เครดิต`,
@@ -414,11 +416,16 @@ export default function PremiumAnalysisPage() {
             const attempt = await premiumAnalysisAttempt(user.id, input, sessionStorage).catch(() => {
                 throw new Error('ไม่สามารถบันทึกเลขรายการในเบราว์เซอร์นี้ได้ กรุณาอนุญาตพื้นที่จัดเก็บแล้วลองใหม่ ยังไม่ได้ส่งคำขอหักเครดิต');
             });
-            const response = await fetch('/api/premium-analysis', {
-                method: 'POST', headers: { 'Content-Type': 'application/json', 'X-NM-Account': user.id },
+            const headers = new Headers({ 'Content-Type': 'application/json', 'X-NM-Account': user.id });
+            if (isPreview) {
+                headers.set('X-NM-Confirmed-Cost', String(PREMIUM_ANALYSIS_COST));
+                headers.set('X-NM-Expected-Balance', String(latestCredits));
+            }
+            const response = await submitPurchase(user.id, () => fetch('/api/premium-analysis', {
+                method: 'POST', headers,
                 cache: 'no-store', redirect: 'error',
                 body: JSON.stringify({ requestId: attempt.requestId, input }),
-            }).catch(() => { throw new Error(premiumUnavailableMessage); });
+            })).catch(() => { throw new Error(premiumUnavailableMessage); });
             const data = await readPremiumResponse(response);
             const generatedResults = data.results as PremiumResult[];
             setAstrologicalDay(getAstrologicalDay(new Date(`${birthDate}T12:00:00`), analysisBirthTime));

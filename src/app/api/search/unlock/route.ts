@@ -24,6 +24,10 @@ function reply(status: number, payload: Record<string, unknown>) {
     return Response.json(payload, { status, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
+// Reject overlapping requests in this Worker isolate before checking the
+// balance. This does not replace database-level idempotency across isolates.
+const activeUnlocks = new Set<string>();
+
 export async function POST(request: Request) {
     if (process.env.NEXT_PUBLIC_CF_PREVIEW !== '1') return reply(404, { code: 'DISABLED' });
     if (request.headers.get('origin') !== new URL(request.url).origin ||
@@ -32,16 +36,24 @@ export async function POST(request: Request) {
     }
     const parsed = purchase.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return reply(400, { code: 'INVALID_PURCHASE' });
-    const { expectedUser, expectedBalance, names, selectedDay, selectedGender, selectedLetter } = parsed.data;
-
     const client = await createAuthedClient();
     const { data: { user }, error: authError } = await client.auth.getUser();
-    if (authError || !user || user.id !== expectedUser) return reply(401, { code: 'SESSION_CHANGED' });
-    if (user.app_metadata?.nm_preview_tester !== true) {
-        return reply(403, { code: 'TEST_ACCOUNT_REQUIRED', error: 'เว็บทดลองหักเครดิตได้เฉพาะบัญชีทดสอบ' });
+    if (authError || !user || user.is_anonymous || user.id !== parsed.data.expectedUser) {
+        return reply(401, { code: 'SESSION_CHANGED' });
     }
+    if (activeUnlocks.has(user.id)) return reply(409, { code: 'PURCHASE_IN_PROGRESS' });
+    activeUnlocks.add(user.id);
+    try {
+        return await unlockForMember(client, user.id, parsed.data);
+    } finally {
+        activeUnlocks.delete(user.id);
+    }
+}
+
+async function unlockForMember(client: Awaited<ReturnType<typeof createAuthedClient>>, userId: string,
+    { expectedBalance, names, selectedDay, selectedGender, selectedLetter }: z.infer<typeof purchase>) {
     const { data: profile, error } = await client.from('user_profiles')
-        .select('tier, credits, welcome_credits, welcome_credits_granted_at').eq('id', user.id).single();
+        .select('tier, credits, welcome_credits, welcome_credits_granted_at').eq('id', userId).single();
     if (error || !profile) return reply(503, { code: 'PROFILE_UNAVAILABLE' });
     const balance = availableSearchCredits(profile);
     if (balance < SEARCH_UNLOCK_COST) return reply(409, { code: 'INSUFFICIENT_CREDITS' });
@@ -61,7 +73,7 @@ export async function POST(request: Request) {
     if (['pro', 'vvip'].includes(profile.tier?.toLowerCase())) {
         try {
             const history = await client.from('analysis_history').insert({
-                user_id: user.id,
+                user_id: userId,
                 type: 'name_search',
                 input_data: { selectedDay, selectedGender, selectedLetter, unlockedCount: names.length },
                 result_data: names.map(item => ({

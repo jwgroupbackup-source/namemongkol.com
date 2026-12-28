@@ -27,7 +27,7 @@ function post(body = {}, requestOrigin = origin) {
 beforeEach(() => {
     vi.stubEnv('NEXT_PUBLIC_CF_PREVIEW', '1');
     vi.resetAllMocks();
-    db.getUser.mockResolvedValue({ data: { user: { id: expectedUser, app_metadata: { nm_preview_tester: true } } } });
+    db.getUser.mockResolvedValue({ data: { user: { id: expectedUser, is_anonymous: false } } });
     db.from.mockReturnValue(db);
     db.select.mockReturnValue(db);
     db.eq.mockReturnValue(db);
@@ -60,10 +60,28 @@ it('requires the confirmed account, active credits, same origin and preview envi
     expect(db.rpc).not.toHaveBeenCalled();
 });
 
-it('does not charge an ordinary account, even with user-editable test metadata', async () => {
-    db.getUser.mockResolvedValue({ data: { user: { id: expectedUser, user_metadata: { nm_preview_tester: true } } } });
-    expect((await post()).status).toBe(403);
+it('rejects anonymous sessions even when they have a matching id', async () => {
+    db.getUser.mockResolvedValue({ data: { user: { id: expectedUser, is_anonymous: true } } });
+    expect((await post()).status).toBe(401);
+    expect(db.from).not.toHaveBeenCalled();
     expect(db.rpc).not.toHaveBeenCalled();
+});
+
+it('blocks an overlapping debit in this isolate and releases the guard on failure', async () => {
+    const started = Promise.withResolvers<void>();
+    const end = Promise.withResolvers<{ error: { message: string } }>();
+    db.rpc.mockImplementationOnce(() => { started.resolve(); return end.promise; });
+    const first = post();
+    await started.promise;
+    const duplicate = await post();
+    end.resolve({ error: { message: 'unknown result' } });
+    expect((await first).status).toBe(502);
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.json()).toMatchObject({ code: 'PURCHASE_IN_PROGRESS' });
+    expect(db.rpc).toHaveBeenCalledTimes(1);
+    db.single.mockResolvedValue({data: {...profile, welcome_credits:20}});
+    expect(await (await post()).json()).toMatchObject({code:'BALANCE_CHANGED'});
+    expect(db.rpc).toHaveBeenCalledTimes(1);
 });
 
 it.each([

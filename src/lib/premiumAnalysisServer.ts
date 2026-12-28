@@ -28,11 +28,13 @@ export async function runPremiumAnalysis(request: Request) {
     try {
         const { user } = await reportAuth();
         if (!user || user.is_anonymous) return reportFailure(401, 'กรุณาเข้าสู่ระบบ');
-        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && request.headers.get('x-nm-account') !== user.id) {
+        const preview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
+        if (preview && request.headers.get('x-nm-account') !== user.id) {
             return reportFailure(409, 'บัญชีที่เข้าสู่ระบบเปลี่ยนไป กรุณาตรวจสอบบัญชีแล้วยืนยันอีกครั้ง');
         }
-        if (process.env.NEXT_PUBLIC_CF_PREVIEW === '1' && user.app_metadata?.nm_preview_tester !== true) {
-            return reportFailure(403, 'เว็บทดลองหักเครดิตได้เฉพาะบัญชีทดสอบ');
+        if (preview && (request.headers.get('x-nm-confirmed-cost') !== String(LEGACY_PREMIUM_COST)
+            || !/^\d+$/.test(request.headers.get('x-nm-expected-balance') ?? ''))) {
+            return reportFailure(400, 'กรุณาโหลดหน้าใหม่และยืนยันจำนวนเครดิตก่อนทำรายการ');
         }
         let body: unknown;
         try {
@@ -59,7 +61,11 @@ export async function runPremiumAnalysis(request: Request) {
                 remainingCredits: calculateEffectiveCredits(profile), alreadyCompleted: true });
         }
         if (profile.tier !== 'vvip') return reportFailure(403, 'บริการนี้สำหรับสมาชิก VVIP');
-        if (calculateEffectiveCredits(profile) < LEGACY_PREMIUM_COST) return reportFailure(402, 'เครดิตไม่เพียงพอ ไม่มีการหักเครดิต');
+        const balance = calculateEffectiveCredits(profile);
+        if (balance < LEGACY_PREMIUM_COST) return reportFailure(402, 'เครดิตไม่เพียงพอ ไม่มีการหักเครดิต');
+        if (preview && request.headers.get('x-nm-expected-balance') !== String(balance)) {
+            return reportFailure(409, 'ยอดเครดิตเปลี่ยนไป กรุณาตรวจสอบยอดและยืนยันใหม่ ยังไม่มีการหักเครดิต');
+        }
 
         // Civil-date construction preserves the browser's original weekday rule,
         // independently of the server's timezone, including births before 06:00.

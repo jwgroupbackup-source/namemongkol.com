@@ -34,6 +34,7 @@ import {
     type LetterPreviewResult,
 } from './letterPreviews';
 import { assertCompleteSearchPage, canUnlockSearch, unlockSearchNames } from './searchUnlock';
+import { purchaseInProgress, submitPurchase } from '@/lib/previewPurchase';
 import { availableSearchCredits, SEARCH_UNLOCK_COST as UNLOCK_COST, SEARCH_UNLOCK_COUNT } from '@/lib/searchPurchase';
 import { authPagePath } from '@/lib/authRedirect';
 
@@ -257,7 +258,7 @@ export function NameRow({ name, englishName, englishNameStatus, englishNameSourc
 const isCloudflarePreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 const unknownCharge = 'ยังยืนยันการหักเครดิตไม่ได้ กรุณาตรวจสอบยอดเครดิตก่อนทำรายการอีกครั้ง';
 const purchaseErrors: Record<string, string> = {
-    TEST_ACCOUNT_REQUIRED: 'เว็บทดลองหักเครดิตได้เฉพาะบัญชีทดสอบ ไม่มีการหักเครดิตจากบัญชีนี้',
+    PURCHASE_IN_PROGRESS: purchaseInProgress,
     SESSION_CHANGED: 'บัญชีเข้าสู่ระบบเปลี่ยนไป กรุณาเข้าสู่ระบบอีกครั้ง',
     PROFILE_UNAVAILABLE: 'ตรวจสอบยอดเครดิตไม่ได้ กรุณาลองใหม่อีกครั้ง',
     BALANCE_CHANGED: 'ยอดเครดิตเปลี่ยนไป กรุณาตรวจสอบยอดและยืนยันใหม่',
@@ -747,7 +748,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                 deduct: async batch => {
                     if (!isCloudflarePreview) return supabase.rpc('deduct_credits', { amount: UNLOCK_COST });
                     try {
-                        const response = await fetch('/api/search/unlock', {
+                        const response = await submitPurchase(user.id, () => fetch('/api/search/unlock', {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             cache: 'no-store',
@@ -757,7 +758,7 @@ export default function SearchPage({ initialResult, initialStats, hasInitialStat
                                 selectedDay, selectedGender, selectedLetter,
                                 names: batch.map(({ name, numerology, suitableDays }) => ({ name, numerology, suitableDays })),
                             }),
-                        });
+                        }));
                         const result = await response.json();
                         if (!response.ok || result.success !== true || result.charged !== UNLOCK_COST) {
                             return { error: { message: purchaseErrors[result.code] ?? unknownCharge } };
