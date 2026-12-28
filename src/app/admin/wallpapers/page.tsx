@@ -7,12 +7,14 @@ import { readPreviewContent } from '@/lib/previewContent';
 import { Wallpaper } from '@/types';
 import { Loader2, Plus, Edit, Trash2, Save, X, Search, Image as ImageIcon, Upload } from 'lucide-react';
 import Image from 'next/image';
+import { CatalogNotice } from './CatalogNotice';
 
 const readOnlyPreview = process.env.NEXT_PUBLIC_CF_PREVIEW === '1';
 
 export default function AdminWallpapersPage() {
     const [wallpapers, setWallpapers] = useState<Wallpaper[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadFailed, setLoadFailed] = useState(false);
     const [searchTerm, setSearchTerm] = useState('');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [currentWallpaper, setCurrentWallpaper] = useState<Partial<Wallpaper>>({});
@@ -29,6 +31,7 @@ export default function AdminWallpapersPage() {
 
     const fetchWallpapers = async () => {
         setLoading(true);
+        setLoadFailed(false);
         try {
             if (readOnlyPreview) {
                 setWallpapers(await readPreviewContent('wallpapers'));
@@ -43,8 +46,7 @@ export default function AdminWallpapersPage() {
             setWallpapers(data || []);
         } catch (error) {
             console.error('Error fetching wallpapers:', error);
-            const Swal = (await import('sweetalert2')).default;
-            Swal.fire('Error', 'Failed to fetch wallpapers', 'error');
+            setLoadFailed(true);
         } finally {
             setLoading(false);
         }
@@ -56,7 +58,7 @@ export default function AdminWallpapersPage() {
 
     const filteredWallpapers = wallpapers.filter(wp =>
         wp.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        wp.tags.some(tag => tag.toLowerCase().includes(searchTerm.toLowerCase()))
+        wp.tags?.some(tag => tag.toLowerCase().includes(searchTerm.toLowerCase()))
     );
 
     const handleAdd = () => {
@@ -97,12 +99,13 @@ export default function AdminWallpapersPage() {
 
         if (result.isConfirmed) {
             try {
-                const { error } = await supabase
+                const { error, count } = await supabase
                     .from('wallpapers')
-                    .delete()
+                    .delete({ count: 'exact' })
                     .eq('id', id);
 
                 if (error) throw error;
+                if (count !== 1) throw new Error('Wallpaper was not removed');
 
                 setWallpapers(prev => prev.filter(wp => wp.id !== id));
                 Swal.fire('Deleted!', 'Wallpaper has been deleted.', 'success');
@@ -147,9 +150,19 @@ export default function AdminWallpapersPage() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        setUploading(true);
+        if (uploading || loading || loadFailed || readOnlyPreview) return;
         const Swal = (await import('sweetalert2')).default;
 
+        if (!isEditing && wallpapers.length === 0) {
+            const result = await Swal.fire({
+                title: 'เริ่มใช้ชุดวอลเปเปอร์จากฐานข้อมูล?',
+                text: 'หลังบันทึกรายการแรก หน้าเว็บจะแสดงวอลเปเปอร์ประจำวันจากฐานข้อมูลแทนชุดที่มากับเว็บไซต์ การเปลี่ยนแปลงมีผลกับเว็บหลักด้วย',
+                icon: 'warning', showCancelButton: true, focusCancel: true,
+                confirmButtonText: 'ยืนยันและบันทึก', cancelButtonText: 'ยกเลิก',
+            });
+            if (!result.isConfirmed) return;
+        }
+        setUploading(true);
         try {
             let finalImageUrl = currentWallpaper.image;
 
@@ -183,12 +196,13 @@ export default function AdminWallpapersPage() {
             };
 
             if (isEditing && currentWallpaper.id) {
-                const { error } = await supabase
+                const { error, count } = await supabase
                     .from('wallpapers')
-                    .update(payload)
+                    .update(payload, { count: 'exact' })
                     .eq('id', currentWallpaper.id);
 
                 if (error) throw error;
+                if (count !== 1) throw new Error('Wallpaper was not updated');
 
                 // Update local state
                 setWallpapers(prev => prev.map(wp => wp.id === currentWallpaper.id ? { ...wp, ...payload, id: currentWallpaper.id as number } : wp));
@@ -219,11 +233,12 @@ export default function AdminWallpapersPage() {
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
                 <div>
                     <h1 className="text-3xl font-bold text-white mb-2">จัดการวอลเปเปอร์</h1>
-                    <p className="text-slate-400">Manage lucky wallpapers and their properties</p>
+                    <p className="text-slate-400">จัดการภาพ ชื่อ และวันเกิดของวอลเปเปอร์ในฐานข้อมูล</p>
                 </div>
                 {!readOnlyPreview && <button
                     onClick={handleAdd}
-                    className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-lg shadow-emerald-500/20"
+                    disabled={loading || loadFailed}
+                    className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg font-medium transition-colors shadow-lg shadow-emerald-500/20 disabled:opacity-50"
                 >
                     <Plus size={20} />
                     เพิ่มวอลเปเปอร์
@@ -231,7 +246,7 @@ export default function AdminWallpapersPage() {
             </div>
 
             {/* Search */}
-            <div className="relative mb-6">
+            {!loadFailed && wallpapers.length > 0 && <div className="relative mb-6">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={20} />
                 <input
                     type="text"
@@ -240,13 +255,16 @@ export default function AdminWallpapersPage() {
                     onChange={handleSearch}
                     className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-10 pr-4 py-3 text-white placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
                 />
-            </div>
+            </div>}
 
             {/* Table / List */}
             {loading ? (
                 <div className="flex justify-center py-12">
                     <Loader2 className="animate-spin text-emerald-500" size={40} />
                 </div>
+            ) : loadFailed || filteredWallpapers.length === 0 ? (
+                <CatalogNotice mode={loadFailed ? 'error' : wallpapers.length === 0 ? 'defaults' : 'filtered'}
+                    retry={fetchWallpapers} reset={() => setSearchTerm('')} />
             ) : (
                 <div className="overflow-x-auto rounded-xl border border-slate-700 bg-slate-900/50">
                     <table className="w-full text-left border-collapse">
@@ -278,7 +296,7 @@ export default function AdminWallpapersPage() {
                                     <td className="p-4">
                                         <div className="text-white font-medium">{wp.name}</div>
                                         <div className="flex flex-wrap gap-1 mt-1">
-                                            {wp.tags.map(tag => (
+                                            {wp.tags?.map(tag => (
                                                 <span key={tag} className="text-[10px] bg-slate-700 text-slate-300 px-1.5 py-0.5 rounded">
                                                     #{tag}
                                                 </span>
